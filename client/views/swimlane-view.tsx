@@ -156,11 +156,16 @@ function CardCell({
 function createStyles(theme: PluginTheme, compact: boolean) {
   const gutter = compact ? 12 : 20;
   return StyleSheet.create({
-    boardScroller: { padding: gutter },
-    board: { gap: 14 },
+    boardScroller: { padding: gutter, flexGrow: 1, flexBasis: 0 },
+    board: {
+      gap: 14,
+      flex: 1,
+      minWidth: AGENT_ACTIVITIES.length * COLUMN_WIDTH + (AGENT_ACTIVITIES.length - 1) * COLUMN_GAP,
+    },
     columnHeaderRow: { flexDirection: "row", gap: COLUMN_GAP },
     columnHeader: {
-      width: COLUMN_WIDTH,
+      flex: 1,
+      minWidth: COLUMN_WIDTH,
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
@@ -178,7 +183,7 @@ function createStyles(theme: PluginTheme, compact: boolean) {
     laneSubtitle: { color: theme.colors.foregroundMuted, fontSize: 11, flex: 1 },
     laneCount: { color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "700" },
     laneRow: { flexDirection: "row", gap: COLUMN_GAP, alignItems: "flex-start" },
-    cell: { width: COLUMN_WIDTH, gap: 8 },
+    cell: { flex: 1, minWidth: COLUMN_WIDTH, gap: 8 },
     compactList: { padding: gutter, gap: 16 },
     compactLane: { gap: 8 },
     compactActivity: { gap: 6 },

@@ -119,6 +119,7 @@ export function FilterBar(props: FilterBarProps) {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.activityScroller}
         contentContainerStyle={styles.chipContent}
       >
         {AGENT_ACTIVITIES.map((activity) => {
@@ -214,10 +215,11 @@ function createStyles(theme: PluginTheme, compact: boolean) {
       backgroundColor: theme.colors.surface0,
     },
     row: { flexDirection: "row", alignItems: "center" },
-    chipScroller: { flex: 1 },
+    chipScroller: { flex: 1, minWidth: 0 },
+    activityScroller: { flexGrow: 0, flexShrink: 0 },
     chipContent: { paddingHorizontal: gutter, paddingVertical: 10, gap: 7 },
     chip: {
-      minHeight: 30,
+      minHeight: compact ? 44 : 30,
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
@@ -231,7 +233,7 @@ function createStyles(theme: PluginTheme, compact: boolean) {
     hostDot: { width: 7, height: 7, borderRadius: 4 },
     divider: { width: 1, alignSelf: "stretch", marginVertical: 5, backgroundColor: theme.colors.border },
     activityChip: {
-      minHeight: 28,
+      minHeight: compact ? 44 : 28,
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
@@ -242,7 +244,7 @@ function createStyles(theme: PluginTheme, compact: boolean) {
     },
     activityChipText: { color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "600" },
     addButton: {
-      minHeight: 30,
+      minHeight: compact ? 44 : 30,
       marginRight: gutter,
       flexDirection: "row",
       alignItems: "center",

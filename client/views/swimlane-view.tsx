@@ -25,14 +25,16 @@ export interface SwimlaneViewProps extends SessionCardActions {
   theme: PluginTheme;
   scheme: ColorScheme;
   compact: boolean;
+  width: number;
   nowMs: number;
 }
 
 const COLUMN_WIDTH = 240;
 const COLUMN_GAP = 10;
+const BOARD_MIN_WIDTH = AGENT_ACTIVITIES.length * COLUMN_WIDTH + (AGENT_ACTIVITIES.length - 1) * COLUMN_GAP;
 
 export function SwimlaneView(props: SwimlaneViewProps) {
-  const { theme, scheme, compact, entries, laneDimension } = props;
+  const { theme, scheme, compact, entries, laneDimension, width } = props;
   const styles = useMemo(() => createStyles(theme, compact), [theme, compact]);
   const lanes = useMemo(() => buildLanes(entries, laneDimension), [entries, laneDimension]);
 
@@ -70,8 +72,21 @@ export function SwimlaneView(props: SwimlaneViewProps) {
   }
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={styles.boardScroller}>
-      <View style={styles.board}>
+    <ScrollView
+      horizontal
+      nestedScrollEnabled
+      directionalLockEnabled
+      showsHorizontalScrollIndicator
+      style={styles.scroller}
+      contentContainerStyle={styles.boardScroller}
+    >
+      <ScrollView
+        nestedScrollEnabled
+        directionalLockEnabled
+        keyboardShouldPersistTaps="handled"
+        style={{ width: Math.max(width, BOARD_MIN_WIDTH + 40) }}
+        contentContainerStyle={styles.board}
+      >
         <View style={styles.columnHeaderRow}>
           {AGENT_ACTIVITIES.map((activity) => {
             const color = agentActivityColor(activity, theme, scheme);
@@ -107,7 +122,7 @@ export function SwimlaneView(props: SwimlaneViewProps) {
             </View>
           </View>
         ))}
-      </View>
+      </ScrollView>
     </ScrollView>
   );
 }
@@ -156,11 +171,11 @@ function CardCell({
 function createStyles(theme: PluginTheme, compact: boolean) {
   const gutter = compact ? 12 : 20;
   return StyleSheet.create({
-    boardScroller: { padding: gutter, flexGrow: 1, flexBasis: 0 },
+    scroller: { flex: 1, minWidth: 0, minHeight: 0 },
+    boardScroller: { flexGrow: 1 },
     board: {
+      padding: gutter,
       gap: 14,
-      flex: 1,
-      minWidth: AGENT_ACTIVITIES.length * COLUMN_WIDTH + (AGENT_ACTIVITIES.length - 1) * COLUMN_GAP,
     },
     columnHeaderRow: { flexDirection: "row", gap: COLUMN_GAP },
     columnHeader: {

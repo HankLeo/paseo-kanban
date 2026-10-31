@@ -21,6 +21,7 @@ export interface GanttViewProps extends SessionCardActions {
   theme: PluginTheme;
   scheme: ColorScheme;
   compact: boolean;
+  width: number;
   nowMs: number;
 }
 
@@ -29,13 +30,17 @@ const NOW_HEADROOM = 1.04;
 const TICK_COUNT = 5;
 
 export function GanttView(props: GanttViewProps) {
-  const { theme, scheme, compact, entries, windowId, nowMs } = props;
+  const { theme, scheme, compact, entries, windowId, nowMs, width } = props;
   const styles = useMemo(() => createStyles(theme, compact), [theme, compact]);
   const windowMs = ganttWindowMs(windowId);
   const windowStart = nowMs - windowMs;
   const totalMs = windowMs * NOW_HEADROOM;
   const labelWidth = compact ? 96 : 170;
-  const chartWidth = (compact ? 480 : 720) + (windowId === "30d" ? 160 : windowId === "7d" ? 80 : 0);
+  const gutter = compact ? 12 : 20;
+  const chartWidth = Math.max(
+    (compact ? 480 : 720) + (windowId === "30d" ? 160 : windowId === "7d" ? 80 : 0),
+    width - labelWidth - 12 - gutter * 2,
+  );
   const scale = chartWidth / totalMs;
   const sections = useMemo(
     () => buildGanttSections(entries, windowId, nowMs),
@@ -54,36 +59,51 @@ export function GanttView(props: GanttViewProps) {
   );
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={styles.scroller}>
-      <View style={[styles.board, { width: labelWidth + chartWidth + 12 }]}>
-        <View style={[styles.row, styles.headerRow]}>
-          <View style={{ width: labelWidth }} />
-          {ticks.map((tick, index) => (
-            <Text
-              key={tick.at}
-              style={[styles.tickLabel, index === TICK_COUNT - 1 ? styles.tickLabelLast : null]}
-            >
-              {tick.label}
-            </Text>
+    <ScrollView
+      horizontal
+      nestedScrollEnabled
+      directionalLockEnabled
+      showsHorizontalScrollIndicator
+      style={styles.scroller}
+      contentContainerStyle={styles.horizontalContent}
+    >
+      <ScrollView
+        nestedScrollEnabled
+        directionalLockEnabled
+        keyboardShouldPersistTaps="handled"
+        style={{ width: labelWidth + chartWidth + 12 + gutter * 2 }}
+        contentContainerStyle={styles.content}
+      >
+        <View style={[styles.board, { width: labelWidth + chartWidth + 12 }]}>
+          <View style={[styles.row, styles.headerRow]}>
+            <View style={{ width: labelWidth }} />
+            {ticks.map((tick, index) => (
+              <Text
+                key={tick.at}
+                style={[styles.tickLabel, index === TICK_COUNT - 1 ? styles.tickLabelLast : null]}
+              >
+                {tick.label}
+              </Text>
+            ))}
+          </View>
+          {sections.map((section) => (
+            <Section
+              key={section.id}
+              section={section}
+              multiHost={multiHost}
+              labelWidth={labelWidth}
+              chartWidth={chartWidth}
+              windowStart={windowStart}
+              scale={scale}
+              theme={theme}
+              scheme={scheme}
+              styles={styles}
+              onOpenSession={props.onOpenSession}
+            />
           ))}
+          <View pointerEvents="none" style={[styles.nowLine, { left: nowLeft }]} />
         </View>
-        {sections.map((section) => (
-          <Section
-            key={section.id}
-            section={section}
-            multiHost={multiHost}
-            labelWidth={labelWidth}
-            chartWidth={chartWidth}
-            windowStart={windowStart}
-            scale={scale}
-            theme={theme}
-            scheme={scheme}
-            styles={styles}
-            onOpenSession={props.onOpenSession}
-          />
-        ))}
-        <View pointerEvents="none" style={[styles.nowLine, { left: nowLeft }]} />
-      </View>
+      </ScrollView>
     </ScrollView>
   );
 }
@@ -201,7 +221,9 @@ function formatTick(timestampMs: number, windowId: GanttWindowId): string {
 function createStyles(theme: PluginTheme, compact: boolean) {
   const gutter = compact ? 12 : 20;
   return StyleSheet.create({
-    scroller: { padding: gutter },
+    scroller: { flex: 1, minWidth: 0, minHeight: 0 },
+    horizontalContent: { flexGrow: 1 },
+    content: { padding: gutter },
     board: { position: "relative" },
     row: { flexDirection: "row", alignItems: "center" },
     rowPressed: { backgroundColor: theme.colors.surface1 },

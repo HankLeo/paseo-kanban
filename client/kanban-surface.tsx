@@ -48,7 +48,8 @@ const VIEW_OPTIONS = [
 type ViewId = (typeof VIEW_OPTIONS)[number]["id"];
 
 export function KanbanSurface({ theme, layout, navigation, host }: PluginSurfaceProps) {
-  const compact = layout.compact;
+  const [width, setWidth] = useState(0);
+  const compact = layout.compact || (width > 0 && width < 640);
   const fetchSnapshot = useRpc(getSnapshot);
   const fetchHosts = useRpc(listKanbanHosts);
   const addHost = useRpc(addKanbanHost);
@@ -282,9 +283,22 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginSurface
     onArchiveSession: archiveSessionCard,
     onToggleUnread: toggleUnreadCard,
   };
+  const board = totals.sessions > 0 ? (
+    view === "list" ? (
+      <ListView
+        {...viewProps}
+        onRenameWorkspace={renameWorkspaceCb}
+        onArchiveWorkspace={archiveWorkspaceCb}
+      />
+    ) : view === "gantt" ? (
+      <GanttView {...viewProps} width={width} windowId={ganttWindow} />
+    ) : (
+      <SwimlaneView {...viewProps} width={width} laneDimension={laneDimension} />
+    )
+  ) : null;
 
   return (
-    <View style={styles.screen}>
+    <View style={styles.screen} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <FilterBar
         theme={theme}
         scheme={scheme}
@@ -399,7 +413,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginSurface
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.content}>
         {snapshot.isPending ? <ActivityIndicator color={theme.colors.accent} /> : null}
         {snapshot.error ? <Text style={styles.error}>{snapshot.error.message}</Text> : null}
         {visibleHosts
@@ -415,20 +429,12 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginSurface
         {!snapshot.isPending && totals.sessions === 0 && visibleHosts.every(({ reachable }) => reachable) ? (
           <Text style={styles.muted}>No active sessions.</Text>
         ) : null}
-        {totals.sessions > 0 ? (
-          view === "list" ? (
-            <ListView
-              {...viewProps}
-              onRenameWorkspace={renameWorkspaceCb}
-              onArchiveWorkspace={archiveWorkspaceCb}
-            />
-          ) : view === "gantt" ? (
-            <GanttView {...viewProps} windowId={ganttWindow} />
-          ) : (
-            <SwimlaneView {...viewProps} laneDimension={laneDimension} />
-          )
-        ) : null}
-      </ScrollView>
+        {view === "gantt" || (view === "swimlane" && !compact) ? board : (
+          <ScrollView style={styles.scroller} keyboardShouldPersistTaps="handled">
+            {board}
+          </ScrollView>
+        )}
+      </View>
     </View>
   );
 }
@@ -436,7 +442,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginSurface
 function createStyles(theme: PluginTheme, compact: boolean) {
   const gutter = compact ? 12 : 20;
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: theme.colors.surface0 },
+    screen: { flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden", backgroundColor: theme.colors.surface0 },
     toolbar: {
       flexDirection: "row",
       alignItems: "center",
@@ -455,7 +461,8 @@ function createStyles(theme: PluginTheme, compact: boolean) {
       backgroundColor: theme.colors.surface1,
     },
     viewButton: {
-      minHeight: 28,
+      minHeight: compact ? 44 : 28,
+      minWidth: compact ? 44 : undefined,
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
@@ -465,9 +472,9 @@ function createStyles(theme: PluginTheme, compact: boolean) {
     viewButtonSelected: { backgroundColor: theme.colors.accent },
     viewText: { color: theme.colors.foregroundMuted, fontSize: 12, fontWeight: "600" },
     viewTextSelected: { color: theme.colors.accentForeground, fontSize: 12, fontWeight: "700" },
-    optionGroup: { flexDirection: "row", gap: 6 },
+    optionGroup: { flexDirection: "row", flexWrap: "wrap", flexShrink: 1, gap: 6 },
     optionChip: {
-      minHeight: 26,
+      minHeight: compact ? 44 : 26,
       justifyContent: "center",
       paddingHorizontal: 9,
       borderRadius: 13,
@@ -477,10 +484,11 @@ function createStyles(theme: PluginTheme, compact: boolean) {
     optionChipSelected: { borderColor: theme.colors.accent, backgroundColor: theme.colors.surface1 },
     optionText: { color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "600" },
     optionTextSelected: { color: theme.colors.accent, fontSize: 11, fontWeight: "700" },
-    toolbarEnd: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 },
+    toolbarEnd: { flex: 1, minWidth: 0, flexBasis: compact ? "100%" : "auto", flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 },
     summary: { color: theme.colors.foregroundMuted, fontSize: 12, flexShrink: 1 },
-    iconButton: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
-    content: { flexGrow: 1 },
+    iconButton: { width: compact ? 44 : 32, height: compact ? 44 : 32, alignItems: "center", justifyContent: "center" },
+    content: { flex: 1, minWidth: 0, minHeight: 0 },
+    scroller: { flex: 1, minWidth: 0, minHeight: 0 },
     hostError: {
       flexDirection: "row",
       alignItems: "center",

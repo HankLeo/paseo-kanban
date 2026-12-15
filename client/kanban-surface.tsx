@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { type PluginSurfaceProps, useRpc, useSettings } from "@getpaseo/plugin/client";
-import { Icon, useToast } from "@getpaseo/plugin/client/react-native";
+import { type PluginScreenProps, useRpc, useSettings } from "@getpaseo/plugin/client";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
@@ -47,7 +47,7 @@ const VIEW_OPTIONS = [
 
 type ViewId = (typeof VIEW_OPTIONS)[number]["id"];
 
-export function KanbanSurface({ theme, layout, navigation, host }: PluginSurfaceProps) {
+export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenProps) {
   const [width, setWidth] = useState(0);
   const compact = layout.compact || (width > 0 && width < 640);
   const fetchSnapshot = useRpc(getSnapshot);

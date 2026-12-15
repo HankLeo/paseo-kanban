@@ -1,6 +1,6 @@
 # Paseo Kanban
 
-一个 Paseo 0.8 看板插件：以 **session（agent 会话）为卡片粒度**，聚合本机与远程 daemon 上的活跃会话，提供**泳道 / 列表 / 甘特图**三种可切换视图。主题自动跟随 Paseo app。
+一个 Paseo 看板插件：以 **session（agent 会话）为卡片粒度**，聚合本机与远程 daemon 上的活跃会话，提供**泳道 / 列表 / 甘特图**三种可切换视图。主题自动跟随 Paseo app。
 
 ## 安装
 
@@ -10,7 +10,7 @@ npm run typecheck
 paseo plugin install "$PWD"
 ```
 
-在侧边栏打开 **Kanban**。需要远程 daemon 时，在远程机器上运行 `paseo daemon pair --json`，然后在看板顶部 **Add host** 粘贴配对 URL（或直接填 daemon 地址）。
+在左侧边栏底部 Footer 区域（Usage 旁）或 Command Center（`Cmd+K`）打开 **Kanban**。需要远程 daemon 时，在远程机器上运行 `paseo daemon pair --json`，然后在看板顶部 **Add host** 粘贴配对 URL（或直接填 daemon 地址）。
 
 ## 三种视图
 
@@ -63,7 +63,7 @@ $PASEO_HOME/plugin-data/paseo-kanban/marks.json      # 会话未读标记
 - **app 注册表镜像按 app 分区**：每台机器的 app 只替换自己分区的镜像，互不覆盖——例如家里 app 打开由公司 daemon 提供的看板时，不会冲掉公司 app 镜像的远程 host。同一 daemon 被多个 app 镜像时，由先镜像的 app 稳定持有，属主不再列出后才由其他 app 接管。
 - **数据按 daemon 隔离**：未读标记、手动 host、视图偏好分别存于各自 daemon 的 `plugin-data`，互不同步。
 
-前提是两台机器的 app 与 daemon 均为 0.8+（本插件要求 `requirements.paseo: ^0.8.0`；上述合并与切换行为为 app 0.8 的插件宿主逻辑）。
+前提是两台机器的 app 与 daemon 均为 0.13+（本插件要求 `requirements.paseo: >=0.13.0`）。
 
 ## 已知限制
 

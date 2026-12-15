@@ -4,7 +4,7 @@
 
 ## 项目概述
 
-- Paseo 0.8 看板插件（plugin id：`paseo-kanban`，`requirements.paseo: ^0.8.0`）。
+- Paseo 看板插件（plugin id：`paseo-kanban`，`requirements.paseo: >=0.13.0`）。
 - 以 **session（agent 会话）为卡片粒度**聚合本机与远程 daemon 的活跃会话，提供泳道 / 列表 / 甘特图三种视图。
 - 安装方式：`paseo plugin install <本仓库绝对路径>`（directory source，信任模式运行）。
 
@@ -12,7 +12,7 @@
 
 ```
 paseo-plugin.json          # 插件 manifest；改 paseo 版本要求在这里
-index.client.tsx           # 客户端入口：addSurface/addSidebarItem/addCommandCenterItem
+index.client.tsx           # 客户端入口：addScreen/addSidebarFooterItem/addCommandCenterItem
 index.server.ts            # daemon 侧入口：全部 RPC handler + registerSettings
 shared/                    # 两端共用（纯逻辑，禁止 Node/RN API）
   model.ts                 #   基础纯函数：activity 派生、PR 摘要、时间格式化、provider 图标/标签
@@ -90,7 +90,7 @@ paseo plugin ls            # 确认 running 无 error
 1. `npm run typecheck && npm test` + 上面的移动端审计 grep。
 2. `paseo plugin reload paseo-kanban` 且 `paseo plugin ls` 为 running。
 3. 浏览器实测：用 Tabbit（`~/.local/bin/tabbit-cli`）打开 `https://app.paseo.sh`（已连本机 daemon）或直接访问看板 URL：
-   `https://app.paseo.sh/h/<serverId>/plugin/paseo-kanban/sidebar/kanban?pluginId=paseo-kanban&contributionKind=sidebar&contributionId=kanban`
+   `https://app.paseo.sh/h/<serverId>/plugin/paseo-kanban/surface/kanban`（旧链接 `/sidebar/kanban` 仍由宿主兼容解析）
    端到端点击验证改动点 + 截图确认渲染 + 检查相邻功能无回归；主题切换（Settings→外观）后颜色仍正确；窄视口 compact 正常。桌面 app 无法被 agent 直接操作，浏览器验证一律走 web 端。
 4. 不要在用户的真实数据上测破坏性操作（归档、改名）；标记未读可用 marks.json 落盘核对。
 

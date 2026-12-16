@@ -30,6 +30,7 @@ server/                    # daemon 子进程（可用 Node API）
   *.test.ts                #   node:test 单测
 client/                    # app 内运行（仅 React Native API）
   kanban-surface.tsx       #   主 surface：数据装配、过滤、工具栏、视图分发
+  sidebar-placement.ts     #   纯函数：按平台 + 视口宽度（<600 compact）决定 header/footer，并绑定尺寸变化
   web.ts                   #   【唯一允许 DOM 全局的文件】读 app host 注册表（localStorage，Platform.OS==="web" 门控）
   messages.ts              #   defineTranslations({ resources: { en, "zh-CN" } })
   i18n.ts                  #   枚举/相对时间 helper（供 client 组件配合 useTranslation(messages)）
@@ -38,6 +39,7 @@ client/                    # app 内运行（仅 React Native API）
   components/              #   session-card / filter-bar
 tests/                     # 纯 Node 单测（放在 client/ 外，避免 client 引入 Node API）
   messages.test.ts         #   en/zh-CN key、占位符、复数回退与日期 formatter
+  sidebar-placement.test.ts #   resolveSidebarSection 与 bindSidebarPlacement 单测
 ```
 
 ## 硬性约束（违反即构建失败或线上 bug）
@@ -63,7 +65,7 @@ tests/                     # 纯 Node 单测（放在 client/ 外，避免 clien
 - **多 daemon 装同一插件**：app 0.8 按 `插件id/贡献id` 合并侧边栏贡献为单条目，渲染时优先「当前 host 的实例」（`packages/app/src/plugins/sidebar-items.tsx` 的 `selectTarget`），多实例时面板头部有 host 切换器（会话级记忆）。插件侧无法影响该选择；防冲突手段是镜像分区（见上一条）。
 - **点击行为**：`navigation.openAgent({agentId})` 跳转 reveal 聊天页；远程 host 降级为 `paseo agent open --server` CLI（需要 host 带 serverId，relay 天然有、directTcp 由 app 镜像注入）。曾有过 explorer 侧边栏 Session detail 面板（addWorkspacePanel/openPanel），因宿主面板守卫依赖「该 host 上插件已安装且 workspace/agent 在 store」、跨 host 无法工作（沙箱 daemon 不装插件时 persisted tab 稳定落在 unavailable），已移除。
 - **视图偏好**：`useSettings(boardPreferences)`（host 作用域持久化），未 ready 时用默认值。
-- **侧边栏入口位置（按平台在注册阶段切换）**：iOS/Android 原生端（`Platform.OS` 为 `ios`/`android`）调用 `addSidebarHeaderItem`：手机竖屏显示在顶部「使用情况（Usage）」下方的可折叠 Plugins 分组，平板宽屏显示在工作区列表上方；桌面 Electron / Web 调用 `addSidebarFooterItem`：宽屏在底部 Footer 区与「使用情况」同区，窄屏 Web 收进「更多（More）」菜单。**绝不能同时注册 header 和 footer**：桌面端 `useVisibleSidebarNavItems()` 按「是否注册」判断，即便组件返回 `null` 也会渲染空导航条和分割线；也不要用 DOM 全局变量或监听 `Dimensions` 切换注册。
+- **侧边栏入口位置（按平台 + 视口 compact/wide 切换）**：判断依据与 Paseo 宿主侧边栏的 `COMPACT_VIEWPORT_MAX_WIDTH = 600` 对齐，纯函数在 `client/sidebar-placement.ts`。仅在原生端（`Platform.OS` 为 `ios`/`android`）且视口处于 compact 宽度（`width < 600`，如 iPhone、Android 手机、iPad Slide Over 极窄分屏）时调用 `addSidebarHeaderItem`，显示在顶部「使用情况（Usage）」下方的 Plugins 分组；其余所有情况——iPad 正常全屏/宽分屏（`width >= 600`）、Android 平板宽屏、桌面 Electron、Web——都调用 `addSidebarFooterItem`，宽屏在左侧底部 Footer 区与「使用情况」同区，窄屏 Web 收进「更多（More）」菜单。原生端通过 `Dimensions.addEventListener("change", ...)` 监听分屏/旋转导致的宽度变化，并利用宿主传给侧边栏组件的权威 `layout.compact` 互补纠正（`syncCompact`，在 `useEffect` 中触发，仅原生端生效）；跨过 600 阈值时先注册新 section 入口、成功后再移除旧入口（注册失败保留旧入口），运行中无效宽度（`0`/`NaN`/负数）直接忽略避免抖动；cleanup 时移除当前入口、取消监听并防晚到事件重注册；Web/桌面端始终 footer，不挂监听。启动瞬间宽度异常时兜底：iPad 默认 footer，其余原生端默认 header。**绝不能同时注册 header 和 footer**：桌面端 `useVisibleSidebarNavItems()` 按「是否注册」判断，即便组件返回 `null` 也会渲染空导航条和分割线。
 - **i18n**：`client/messages.ts` 用 `defineTranslations` 注册 `en` 与 canonical `zh-CN`；宿主层标签用 `messages.message(...)` 自动跟随 Paseo App 语言（`zh-CN` 显示「看板」，`en` 显示 `Kanban`），UI 内文案用 `useTranslation(messages)` + `client/i18n.ts` helper。语言切换实时生效。
 
 ## 已知平台限制（不要试图"修复"，是 paseo 侧的缺口）

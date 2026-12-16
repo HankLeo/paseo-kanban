@@ -10,7 +10,7 @@ npm run typecheck
 paseo plugin install "$PWD"
 ```
 
-原生端入口在顶部 header：手机竖屏显示在「使用情况（Usage）」下方的 Plugins 分组，平板宽屏显示在工作区列表上方。桌面/Web 入口在底部 footer：宽屏位于底部 Footer 区（与「使用情况」同区），窄屏 Web 收在「更多（More）」菜单里。也可以通过 Command Center（`Cmd+K`）搜索「看板 / Open kanban board」打开。界面语言跟随 Paseo App 语言在 `en` 与 `zh-CN` 间实时切换。需要远程 daemon 时，在远程机器上运行 `paseo daemon pair --json`，然后在看板顶部 **Add host** 粘贴配对 URL（或直接填 daemon 地址）。
+侧边栏入口按平台与视口形态自动放置：仅原生端（iOS/Android）处于 compact 宽度（`< 600`，如手机竖屏、iPad Slide Over 极窄分屏）时位于顶部 header，显示在「使用情况（Usage）」下方的 Plugins 分组；iPad 正常全屏/宽分屏、Android 平板宽屏（`>= 600`）以及桌面/Web 都位于底部 footer，宽屏在底部 Footer 区与「使用情况」同区，窄屏 Web 收在「更多（More）」菜单里。原生端分屏或横竖屏旋转跨过 600pt 阈值时会实时切换位置，无需重载插件。也可以通过 Command Center（`Cmd+K`）搜索「看板 / Open kanban board」打开。界面语言跟随 Paseo App 语言在 `en` 与 `zh-CN` 间实时切换。需要远程 daemon 时，在远程机器上运行 `paseo daemon pair --json`，然后在看板顶部 **Add host** 粘贴配对 URL（或直接填 daemon 地址）。
 
 ## 三种视图
 

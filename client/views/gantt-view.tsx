@@ -1,10 +1,11 @@
 import type { PluginTheme } from "@getpaseo/plugin";
+import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { KanbanHost } from "../../shared/contracts";
 import { agentActivityColor, type ColorScheme } from "../../shared/colors";
-import { AGENT_ACTIVITY_ICONS, AGENT_ACTIVITY_LABELS } from "../../shared/model";
+import { AGENT_ACTIVITY_ICONS } from "../../shared/model";
 import {
   buildGanttSections,
   ganttWindowMs,
@@ -14,6 +15,8 @@ import {
   type HostCards,
 } from "../../shared/session-model";
 import type { SessionCardActions } from "../components/session-card";
+import { ACTIVITY_MESSAGE_KEYS } from "../i18n";
+import { messages } from "../messages";
 
 export interface GanttViewProps extends SessionCardActions {
   entries: readonly HostCards<KanbanHost>[];
@@ -185,6 +188,7 @@ function BarRow({
   styles: Styles;
   onOpenSession: SessionCardActions["onOpenSession"];
 }) {
+  const { t } = useTranslation(messages);
   const { card } = bar;
   const color = agentActivityColor(card.activity, theme, scheme);
   const left = Math.max(0, (bar.startMs - windowStart) * scale);
@@ -192,7 +196,10 @@ function BarRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${AGENT_ACTIVITY_LABELS[card.activity]}. Open ${card.title}`}
+      accessibilityLabel={t("openSessionAccessibility", {
+        activity: t(ACTIVITY_MESSAGE_KEYS[card.activity]),
+        title: card.title,
+      })}
       onPress={() => onOpenSession(host, card)}
       style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
     >

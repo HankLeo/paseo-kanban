@@ -1,4 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
+import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
@@ -7,7 +8,6 @@ import { agentActivityColor, type ColorScheme } from "../../shared/colors";
 import {
   AGENT_ACTIVITIES,
   AGENT_ACTIVITY_ICONS,
-  AGENT_ACTIVITY_LABELS,
   type AgentActivity,
 } from "../../shared/model";
 import {
@@ -18,6 +18,8 @@ import {
   type SessionCard,
 } from "../../shared/session-model";
 import { SessionCardView, type SessionCardActions } from "../components/session-card";
+import { ACTIVITY_MESSAGE_KEYS } from "../i18n";
+import { messages } from "../messages";
 
 export interface SwimlaneViewProps extends SessionCardActions {
   entries: readonly HostCards<KanbanHost>[];
@@ -35,6 +37,7 @@ const BOARD_MIN_WIDTH = AGENT_ACTIVITIES.length * COLUMN_WIDTH + (AGENT_ACTIVITI
 
 export function SwimlaneView(props: SwimlaneViewProps) {
   const { theme, scheme, compact, entries, laneDimension, width } = props;
+  const { t } = useTranslation(messages);
   const styles = useMemo(() => createStyles(theme, compact), [theme, compact]);
   const lanes = useMemo(() => buildLanes(entries, laneDimension), [entries, laneDimension]);
 
@@ -56,7 +59,7 @@ export function SwimlaneView(props: SwimlaneViewProps) {
                       color={agentActivityColor(activity, theme, scheme)}
                     />
                     <Text style={styles.compactActivityText}>
-                      {AGENT_ACTIVITY_LABELS[activity]} · {cards.length}
+                      {t(ACTIVITY_MESSAGE_KEYS[activity])} · {cards.length}
                     </Text>
                   </View>
                   {cards.map((card) => (
@@ -98,7 +101,7 @@ export function SwimlaneView(props: SwimlaneViewProps) {
               <View key={activity} style={[styles.columnHeader, { borderTopColor: color }]}>
                 <Icon name={AGENT_ACTIVITY_ICONS[activity]} size={12} color={color} />
                 <Text style={[styles.columnHeaderText, { color }]}>
-                  {AGENT_ACTIVITY_LABELS[activity]}
+                  {t(ACTIVITY_MESSAGE_KEYS[activity])}
                 </Text>
                 <Text style={styles.columnCount}>{count}</Text>
               </View>

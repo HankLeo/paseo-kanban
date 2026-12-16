@@ -1,4 +1,12 @@
 {
   "id": "paseo-kanban",
+  "name": "Paseo Kanban",
+  "description": "Kanban board for Paseo agent sessions with swimlane, list, and gantt views across daemons.",
+  "translations": {
+    "zh-CN": {
+      "name": "Paseo 看板",
+      "description": "以泳道、列表和甘特图聚合多个 daemon 的 Paseo 会话看板。"
+    }
+  },
   "requirements": { "paseo": ">=0.13.0" }
 }

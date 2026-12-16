@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Kanban board for Paseo agent sessions with swimlane, list, and gantt views across daemons.",
   "scripts": {
-    "test": "tsx --test server/*.test.ts shared/*.test.ts",
+    "test": "tsx --test server/*.test.ts shared/*.test.ts tests/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

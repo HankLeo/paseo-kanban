@@ -1,4 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
+import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -7,10 +8,11 @@ import { agentActivityColor, type ColorScheme } from "../../shared/colors";
 import {
   AGENT_ACTIVITIES,
   AGENT_ACTIVITY_ICONS,
-  AGENT_ACTIVITY_LABELS,
   providerIcon,
   type AgentActivity,
 } from "../../shared/model";
+import { ACTIVITY_MESSAGE_KEYS } from "../i18n";
+import { messages } from "../messages";
 
 export interface ProviderOption {
   id: string;
@@ -39,6 +41,7 @@ export interface FilterBarProps {
 
 export function FilterBar(props: FilterBarProps) {
   const { theme, scheme, compact } = props;
+  const { t } = useTranslation(messages);
   const styles = useMemo(() => createStyles(theme, compact), [theme, compact]);
   const [showConfig, setShowConfig] = useState(false);
   const [name, setName] = useState("");
@@ -59,7 +62,7 @@ export function FilterBar(props: FilterBarProps) {
           contentContainerStyle={styles.chipContent}
           style={styles.chipScroller}
         >
-          {[{ id: "all", name: "All hosts", reachable: true }, ...props.hosts].map((entry) => {
+          {[{ id: "all", name: t("allHosts"), reachable: true }, ...props.hosts].map((entry) => {
             const selected = entry.id === props.hostFilter;
             return (
               <Pressable
@@ -106,13 +109,13 @@ export function FilterBar(props: FilterBarProps) {
         </ScrollView>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={showConfig ? "Close add host form" : "Add host"}
+          accessibilityLabel={showConfig ? t("closeAddHostForm") : t("addHost")}
           accessibilityState={{ expanded: showConfig }}
           onPress={() => setShowConfig((value) => !value)}
           style={({ pressed }) => [styles.addButton, pressed ? styles.pressed : null]}
         >
           <Icon name={showConfig ? "X" : "Plus"} size={14} color={theme.colors.accentForeground} />
-          <Text style={styles.addButtonText}>{showConfig ? "Close" : "Add host"}</Text>
+          <Text style={styles.addButtonText}>{showConfig ? t("close") : t("addHost")}</Text>
         </Pressable>
       </View>
 
@@ -142,7 +145,7 @@ export function FilterBar(props: FilterBarProps) {
                 color={selected ? color : theme.colors.foregroundMuted}
               />
               <Text style={[styles.activityChipText, selected ? { color } : null]}>
-                {AGENT_ACTIVITY_LABELS[activity]}
+                {t(ACTIVITY_MESSAGE_KEYS[activity])}
               </Text>
             </Pressable>
           );
@@ -151,17 +154,14 @@ export function FilterBar(props: FilterBarProps) {
 
       {showConfig ? (
         <View style={styles.configBody}>
-          <Text style={styles.sectionTitle}>Add remote host</Text>
-          <Text style={styles.configHint}>
-            Run `paseo daemon pair --json` on the remote host, then paste its URL here—or enter a
-            direct daemon address.
-          </Text>
+          <Text style={styles.sectionTitle}>{t("addRemoteHost")}</Text>
+          <Text style={styles.configHint}>{t("addHostHint")}</Text>
           {props.savedHosts.map((entry) => (
             <View key={entry.name} style={styles.configRow}>
               <Text style={styles.hostName}>{entry.name}</Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Remove ${entry.name}`}
+                accessibilityLabel={t("removeHost", { name: entry.name })}
                 disabled={props.removePending}
                 onPress={() => props.onRemoveHost(entry.name)}
                 style={styles.removeButton}
@@ -171,20 +171,20 @@ export function FilterBar(props: FilterBarProps) {
             </View>
           ))}
           <TextInput
-            accessibilityLabel="Remote host name"
+            accessibilityLabel={t("remoteHostNameLabel")}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="Name"
+            placeholder={t("hostNamePlaceholder")}
             placeholderTextColor={theme.colors.foregroundMuted}
             value={name}
             onChangeText={setName}
             style={styles.input}
           />
           <TextInput
-            accessibilityLabel="Remote host address or pairing URL"
+            accessibilityLabel={t("remoteHostAddressLabel")}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="Pairing URL or host:port"
+            placeholder={t("hostAddressPlaceholder")}
             placeholderTextColor={theme.colors.foregroundMuted}
             secureTextEntry
             value={host}
@@ -198,7 +198,9 @@ export function FilterBar(props: FilterBarProps) {
             onPress={submit}
             style={({ pressed }) => [styles.submitButton, pressed ? styles.pressed : null]}
           >
-            <Text style={styles.submitButtonText}>{props.addPending ? "Adding…" : "Add host"}</Text>
+            <Text style={styles.submitButtonText}>
+              {props.addPending ? t("adding") : t("addHost")}
+            </Text>
           </Pressable>
         </View>
       ) : null}

@@ -1,11 +1,19 @@
 import type { PluginTheme } from "@getpaseo/plugin";
+import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import type { KanbanHost } from "../../shared/contracts";
 import { agentActivityColor, mergedColor, type ColorScheme } from "../../shared/colors";
-import { AGENT_ACTIVITY_ICONS, AGENT_ACTIVITY_LABELS, formatTimeAgo, providerIcon } from "../../shared/model";
+import { AGENT_ACTIVITY_ICONS, providerIcon } from "../../shared/model";
 import type { SessionCard } from "../../shared/session-model";
+import {
+  ACTIVITY_MESSAGE_KEYS,
+  describeRelativeTime,
+  formatShortDate,
+  PULL_REQUEST_STATE_MESSAGE_KEYS,
+} from "../i18n";
+import { messages } from "../messages";
 
 export interface SessionCardActions {
   onOpenSession(host: KanbanHost, card: SessionCard, agentId?: string): void;
@@ -27,6 +35,7 @@ interface SessionCardViewProps extends SessionCardActions {
 
 export function SessionCardView(props: SessionCardViewProps) {
   const { card, host, theme, scheme, compact, dense, nowMs } = props;
+  const { t, locale } = useTranslation(messages);
   const styles = useMemo(() => createStyles(theme, compact, dense ?? false), [theme, compact, dense]);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -34,6 +43,29 @@ export function SessionCardView(props: SessionCardViewProps) {
   const risky = card.activity === "working" || card.activity === "waiting";
   const pullRequest = card.pullRequest;
   const prColor = pullRequest?.state === "merged" ? mergedColor(scheme) : theme.colors.accent;
+  const activityLabel = t(ACTIVITY_MESSAGE_KEYS[card.activity]);
+  const relativeTime = describeRelativeTime(card.lastActivityAtMs, nowMs);
+  const timeLabel =
+    relativeTime.kind === "empty"
+      ? ""
+      : relativeTime.kind === "now"
+        ? t("timeNow")
+        : relativeTime.kind === "minutes"
+          ? t("timeMinutes", { count: relativeTime.count })
+          : relativeTime.kind === "hours"
+            ? t("timeHours", { count: relativeTime.count })
+            : relativeTime.kind === "days"
+              ? t("timeDays", { count: relativeTime.count })
+              : formatShortDate(relativeTime.timestampMs, locale);
+  const prStateLabel = pullRequest
+    ? t(PULL_REQUEST_STATE_MESSAGE_KEYS[pullRequest.state])
+    : "";
+  const prDetail =
+    pullRequest?.checks === "failed"
+      ? t("prChecksFailed")
+      : pullRequest?.review === "approved"
+        ? t("prApproved")
+        : null;
 
   const archive = () => {
     setArchiving(true);
@@ -49,7 +81,10 @@ export function SessionCardView(props: SessionCardViewProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${AGENT_ACTIVITY_LABELS[card.activity]}. Open ${card.title}`}
+      accessibilityLabel={t("openSessionAccessibility", {
+        activity: activityLabel,
+        title: card.title,
+      })}
       onPress={() => props.onOpenSession(host, card)}
       style={({ pressed }) => [styles.card, pressed ? styles.cardPressed : null]}
     >
@@ -60,7 +95,7 @@ export function SessionCardView(props: SessionCardViewProps) {
           <Text style={styles.title} numberOfLines={dense ? 1 : 2}>
             {card.title}
           </Text>
-          <Text style={styles.time}>{formatTimeAgo(card.lastActivityAtMs, nowMs)}</Text>
+          <Text style={styles.time}>{timeLabel}</Text>
         </View>
 
         <View style={styles.metaRow}>
@@ -80,7 +115,7 @@ export function SessionCardView(props: SessionCardViewProps) {
         <View style={styles.metaRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Open workspace ${card.workspaceName}`}
+            accessibilityLabel={t("openWorkspaceAccessibility", { workspace: card.workspaceName })}
             onPress={(event) => {
               event.stopPropagation?.();
               props.onOpenWorkspace(host, card.workspaceId);
@@ -105,12 +140,8 @@ export function SessionCardView(props: SessionCardViewProps) {
           >
             <Icon name="GitPullRequest" size={11} color={prColor} />
             <Text style={[styles.prText, { color: prColor }]} numberOfLines={1}>
-              PR {pullRequest.number ?? ""} · {pullRequest.state}
-              {pullRequest.checks === "failed"
-                ? " · checks failed"
-                : pullRequest.review === "approved"
-                  ? " · approved"
-                  : ""}
+              {t("pullRequestSummary", { number: pullRequest.number ?? "", state: prStateLabel })}
+              {prDetail ? ` · ${prDetail}` : ""}
             </Text>
           </Pressable>
         ) : null}
@@ -121,7 +152,7 @@ export function SessionCardView(props: SessionCardViewProps) {
               <Pressable
                 key={child.id}
                 accessibilityRole="button"
-                accessibilityLabel={`Open subagent ${child.title}`}
+                accessibilityLabel={t("openSubagentAccessibility", { title: child.title })}
                 onPress={(event) => {
                   event.stopPropagation?.();
                   props.onOpenSession(host, card, child.id);
@@ -140,7 +171,9 @@ export function SessionCardView(props: SessionCardViewProps) {
               </Pressable>
             ))}
             {card.children.length > 3 ? (
-              <Text style={styles.moreText}>+{card.children.length - 3} more subagents</Text>
+              <Text style={styles.moreText}>
+                {t("moreSubagents", { count: card.children.length - 3 })}
+              </Text>
             ) : null}
           </View>
         ) : null}
@@ -148,7 +181,7 @@ export function SessionCardView(props: SessionCardViewProps) {
         <View style={styles.actionsRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={card.unreadMarkedAt ? "Clear unread mark" : "Mark unread"}
+            accessibilityLabel={card.unreadMarkedAt ? t("clearUnreadMark") : t("markUnread")}
             onPress={(event) => {
               event.stopPropagation?.();
               props.onToggleUnread(host, card);
@@ -165,7 +198,7 @@ export function SessionCardView(props: SessionCardViewProps) {
             <>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Confirm archive session"
+                accessibilityLabel={t("confirmArchiveSession")}
                 onPress={(event) => {
                   event.stopPropagation?.();
                   archive();
@@ -181,7 +214,7 @@ export function SessionCardView(props: SessionCardViewProps) {
               {!archiving ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Cancel archive"
+                  accessibilityLabel={t("cancelArchive")}
                   onPress={(event) => {
                     event.stopPropagation?.();
                     setConfirmArchive(false);
@@ -195,7 +228,7 @@ export function SessionCardView(props: SessionCardViewProps) {
           ) : (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Archive ${card.title}`}
+              accessibilityLabel={t("archiveSessionAccessibility", { title: card.title })}
               onPress={(event) => {
                 event.stopPropagation?.();
                 if (risky) setConfirmArchive(true);

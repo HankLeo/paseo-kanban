@@ -10,7 +10,7 @@ npm run typecheck
 paseo plugin install "$PWD"
 ```
 
-在左侧边栏底部 Footer 区域（Usage 旁）或 Command Center（`Cmd+K`）打开 **Kanban**。需要远程 daemon 时，在远程机器上运行 `paseo daemon pair --json`，然后在看板顶部 **Add host** 粘贴配对 URL（或直接填 daemon 地址）。
+原生端入口在顶部 header：手机竖屏显示在「使用情况（Usage）」下方的 Plugins 分组，平板宽屏显示在工作区列表上方。桌面/Web 入口在底部 footer：宽屏位于底部 Footer 区（与「使用情况」同区），窄屏 Web 收在「更多（More）」菜单里。也可以通过 Command Center（`Cmd+K`）搜索「看板 / Open kanban board」打开。界面语言跟随 Paseo App 语言在 `en` 与 `zh-CN` 间实时切换。需要远程 daemon 时，在远程机器上运行 `paseo daemon pair --json`，然后在看板顶部 **Add host** 粘贴配对 URL（或直接填 daemon 地址）。
 
 ## 三种视图
 
@@ -40,6 +40,7 @@ paseo plugin install "$PWD"
 - 离线容错：host 不可达时展示最近一次成功快照并标记 `cached`，不阻塞其他 host。
 - 主题跟随：全部颜色取自 `theme.colors`，随 Paseo 主题（含自定义主题）实时更新；明暗方案从背景亮度推导。
 - 移动端适配：仅使用 React Native 组件，compact 布局下泳道与甘特自动退化。
+- 完整 i18n：使用 Paseo 官方插件翻译运行时，支持 `en` / `zh-CN`，侧边栏入口、Settings > Sidebar、Screen 标题、Command Center、过滤器、卡片、三种视图、提示与无障碍标签均跟随 App 语言切换。
 
 ## 数据存储
 
@@ -79,7 +80,7 @@ $PASEO_HOME/plugin-data/paseo-kanban/marks.json      # 会话未读标记
 
 ```sh
 npm run typecheck   # 类型检查
-npm test            # server 与 shared 纯函数单测（tsx --test）
+npm test            # server、shared 纯函数与 tests 文案校验单测（tsx --test）
 paseo plugin reload paseo-kanban   # 改完代码后重载
 paseo plugin logs paseo-kanban     # 查看 daemon 侧日志
 ```

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { type PluginScreenProps, useRpc, useSettings } from "@getpaseo/plugin/client";
+import { type PluginScreenProps, useRpc, useSettings, useTranslation } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -23,7 +23,6 @@ import { AGENT_ACTIVITIES, type AgentActivity } from "../shared/model";
 import { boardPreferences } from "../shared/preferences";
 import {
   LANE_DIMENSIONS,
-  LANE_DIMENSION_LABELS,
   GANTT_WINDOW_IDS,
   buildSessionCards,
   type HostCards,
@@ -31,6 +30,11 @@ import {
   type SessionCard,
 } from "../shared/session-model";
 import { FilterBar } from "./components/filter-bar";
+import {
+  GANTT_WINDOW_MESSAGE_KEYS,
+  LANE_DIMENSION_MESSAGE_KEYS,
+} from "./i18n";
+import { messages } from "./messages";
 import { kanbanAppInstanceId, readAppHostRegistry } from "./web";
 import { GanttView } from "./views/gantt-view";
 import { ListView } from "./views/list-view";
@@ -40,9 +44,9 @@ const SNAPSHOT_KEY = ["paseo-kanban", "snapshot"] as const;
 const HOSTS_KEY = ["paseo-kanban", "hosts"] as const;
 
 const VIEW_OPTIONS = [
-  { id: "swimlane", label: "Swimlane", icon: "Columns3" },
-  { id: "list", label: "List", icon: "List" },
-  { id: "gantt", label: "Gantt", icon: "ChartGantt" },
+  { id: "swimlane", labelKey: "viewSwimlane", icon: "Columns3" },
+  { id: "list", labelKey: "viewList", icon: "List" },
+  { id: "gantt", labelKey: "viewGantt", icon: "ChartGantt" },
 ] as const;
 
 type ViewId = (typeof VIEW_OPTIONS)[number]["id"];
@@ -63,6 +67,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
   const syncHosts = useRpc(syncAppHosts);
   const queryClient = useQueryClient();
   const toast = useToast();
+  const { t, locale } = useTranslation(messages);
   const styles = useMemo(() => createStyles(theme, compact), [theme, compact]);
   const scheme = useMemo(() => themeScheme(theme), [theme]);
 
@@ -132,7 +137,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
     mutationFn: archiveAgent,
     onSuccess: invalidateBoard,
     onError: (cause) =>
-      toast.error(cause instanceof Error ? cause.message : "Could not archive session."),
+      toast.error(cause instanceof Error ? cause.message : t("archiveSessionError")),
   });
   const toggleUnread = useMutation({
     mutationFn: async ({ agentId, marked }: { agentId: string; marked: boolean }) => {
@@ -141,19 +146,19 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
     },
     onSuccess: invalidateBoard,
     onError: (cause) =>
-      toast.error(cause instanceof Error ? cause.message : "Could not update the unread mark."),
+      toast.error(cause instanceof Error ? cause.message : t("toggleUnreadError")),
   });
   const rename = useMutation({
     mutationFn: renameWorkspace,
     onSuccess: invalidateBoard,
     onError: (cause) =>
-      toast.error(cause instanceof Error ? cause.message : "Could not rename workspace."),
+      toast.error(cause instanceof Error ? cause.message : t("renameWorkspaceError")),
   });
   const archiveWs = useMutation({
     mutationFn: archiveWorkspace,
     onSuccess: invalidateBoard,
     onError: (cause) =>
-      toast.error(cause instanceof Error ? cause.message : "Could not archive workspace."),
+      toast.error(cause instanceof Error ? cause.message : t("archiveWorkspaceError")),
   });
   const openRemote = useMutation({
     mutationFn: (input: { serverId: string; agentId: string }) => openRemoteAgent(input),
@@ -185,12 +190,12 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
       }
     }
     return [
-      { id: "all", label: "All providers" },
+      { id: "all", label: t("allProviders") },
       ...[...labels.entries()]
         .sort((a, b) => a[1].localeCompare(b[1]))
         .map(([id, label]) => ({ id, label })),
     ];
-  }, [cardsByHost]);
+  }, [cardsByHost, t]);
   const activeProviderFilter =
     providerFilter === "all" || providers.some(({ id }) => id === providerFilter)
       ? providerFilter
@@ -226,16 +231,16 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
         return;
       }
       if (!host.serverId) {
-        toast.error("Native navigation requires a relay pairing URL for this host.");
+        toast.error(t("relayPairingRequired"));
         return;
       }
       try {
         await openRemote.mutateAsync({ serverId: host.serverId, agentId: targetAgentId });
       } catch (cause) {
-        toast.error(cause instanceof Error ? cause.message : "Could not open this agent in Paseo.");
+        toast.error(cause instanceof Error ? cause.message : t("openAgentError"));
       }
     },
-    [navigation, openRemote, toast, toggleUnread],
+    [navigation, openRemote, t, toast, toggleUnread],
   );
 
   const openWorkspace = useCallback(
@@ -244,9 +249,9 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
         navigation.openWorkspace({ workspaceId });
         return;
       }
-      toast.error("Workspace navigation is only available on this host.");
+      toast.error(t("workspaceNavigationLocalOnly"));
     },
-    [navigation, toast],
+    [navigation, t, toast],
   );
 
   const archiveSessionCard = useCallback(
@@ -334,7 +339,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
               <Pressable
                 key={option.id}
                 accessibilityRole="button"
-                accessibilityLabel={`${option.label} view`}
+                accessibilityLabel={t("viewAccessibility", { view: t(option.labelKey) })}
                 accessibilityState={{ selected }}
                 onPress={() => savePrefs({ view: option.id })}
                 style={[styles.viewButton, selected ? styles.viewButtonSelected : null]}
@@ -345,7 +350,9 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
                   color={selected ? theme.colors.accentForeground : theme.colors.foregroundMuted}
                 />
                 {!compact ? (
-                  <Text style={selected ? styles.viewTextSelected : styles.viewText}>{option.label}</Text>
+                  <Text style={selected ? styles.viewTextSelected : styles.viewText}>
+                    {t(option.labelKey)}
+                  </Text>
                 ) : null}
               </Pressable>
             );
@@ -365,7 +372,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
                   style={[styles.optionChip, selected ? styles.optionChipSelected : null]}
                 >
                   <Text style={selected ? styles.optionTextSelected : styles.optionText}>
-                    {LANE_DIMENSION_LABELS[dimension]}
+                    {t(LANE_DIMENSION_MESSAGE_KEYS[dimension])}
                   </Text>
                 </Pressable>
               );
@@ -385,7 +392,9 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
                   onPress={() => savePrefs({ ganttWindow: windowId })}
                   style={[styles.optionChip, selected ? styles.optionChipSelected : null]}
                 >
-                  <Text style={selected ? styles.optionTextSelected : styles.optionText}>{windowId}</Text>
+                  <Text style={selected ? styles.optionTextSelected : styles.optionText}>
+                    {t(GANTT_WINDOW_MESSAGE_KEYS[windowId])}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -394,12 +403,17 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
 
         <View style={styles.toolbarEnd}>
           <Text style={styles.summary} numberOfLines={1}>
-            {snapshot.data ? `${new Date(snapshot.data.refreshedAt).toLocaleTimeString()} · ` : ""}
-            {totals.hosts} hosts · {totals.sessions} sessions
+            {snapshot.data
+              ? `${new Date(snapshot.data.refreshedAt).toLocaleTimeString(locale)} · `
+              : ""}
+            {t("summary", {
+              hosts: t("hostCount", { count: totals.hosts }),
+              sessions: t("sessionCount", { count: totals.sessions }),
+            })}
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Refresh board"
+            accessibilityLabel={t("refreshBoard")}
             disabled={snapshot.isFetching}
             onPress={() => void snapshot.refetch()}
             style={styles.iconButton}
@@ -422,12 +436,12 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
             <View key={entry.id} style={styles.hostError}>
               <Icon name="ServerOff" size={15} color={theme.colors.statusDanger} />
               <Text style={styles.hostErrorText}>
-                {entry.name}: {entry.error ?? "Host unreachable"}
+                {entry.name}: {entry.error ?? t("hostUnreachable")}
               </Text>
             </View>
           ))}
         {!snapshot.isPending && totals.sessions === 0 && visibleHosts.every(({ reachable }) => reachable) ? (
-          <Text style={styles.muted}>No active sessions.</Text>
+          <Text style={styles.muted}>{t("noActiveSessions")}</Text>
         ) : null}
         {view === "gantt" || (view === "swimlane" && !compact) ? board : (
           <ScrollView style={styles.scroller} keyboardShouldPersistTaps="handled">

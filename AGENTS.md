@@ -12,7 +12,7 @@
 
 ```
 paseo-plugin.json          # 插件 manifest；改 paseo 版本要求在这里
-index.client.tsx           # 客户端入口：addScreen/addSidebarFooterItem/addCommandCenterItem
+index.client.tsx           # 客户端入口：addScreen/addSidebarHeaderItem 或 FooterItem/addCommandCenterItem
 index.server.ts            # daemon 侧入口：全部 RPC handler + registerSettings
 shared/                    # 两端共用（纯逻辑，禁止 Node/RN API）
   model.ts                 #   基础纯函数：activity 派生、PR 摘要、时间格式化、provider 图标/标签
@@ -31,8 +31,13 @@ server/                    # daemon 子进程（可用 Node API）
 client/                    # app 内运行（仅 React Native API）
   kanban-surface.tsx       #   主 surface：数据装配、过滤、工具栏、视图分发
   web.ts                   #   【唯一允许 DOM 全局的文件】读 app host 注册表（localStorage，Platform.OS==="web" 门控）
+  messages.ts              #   defineTranslations({ resources: { en, "zh-CN" } })
+  i18n.ts                  #   枚举/相对时间 helper（供 client 组件配合 useTranslation(messages)）
+  locales/                 #   en.json / zh-CN.json（key 与占位符由 tests/messages.test.ts 校验）
   views/                   #   swimlane-view / list-view / gantt-view
   components/              #   session-card / filter-bar
+tests/                     # 纯 Node 单测（放在 client/ 外，避免 client 引入 Node API）
+  messages.test.ts         #   en/zh-CN key、占位符、复数回退与日期 formatter
 ```
 
 ## 硬性约束（违反即构建失败或线上 bug）
@@ -47,6 +52,7 @@ client/                    # app 内运行（仅 React Native API）
 4. **布局**：`layout.compact` 为 true 时必须有合理的紧凑形态（泳道退化分节纵列、工具栏图标化）。
 5. **zod 契约**：所有 RPC 输入输出在 `shared/contracts.ts` 定义，两端校验；改契约需同步 handler 与调用点。
 6. **提交纪律**：在任何代码修改前先创建 feature 分支（`git checkout -b feature/<描述>`）；改动完成后按「Worktree 工作流」合并回源仓库 main 并推送，除此之外严禁直接提交/推送到 main。
+7. **i18n**：所有用户可见文案走 Paseo 官方翻译 API。宿主层持久标签（screen title、sidebar title、Command Center title）用 `messages.message(...)`，UI 内用 `useTranslation(messages)`；`shared/` 保持纯函数边界，不引入 React 或 `@getpaseo/plugin/client`（保留原有英文导出供测试/模型复用）。新增文案需同时更新 `client/locales/en.json` 与 `client/locales/zh-CN.json`：key 必须在 en 中存在且不含 `.`、占位符完全一致；复数在 en 写 `_one` + `_other`，zh-CN 也需写 `_one` + `_other`（值可相同），以兼容缺少中文 `Intl.PluralRules` 数据的运行时（避免 `count: 1` 回退英文）。改完跑 `npm test`（含 `tests/messages.test.ts` 校验，防止 `validateResources` 运行时抛错）。
 
 ## 关键设计（改之前先理解）
 
@@ -57,6 +63,8 @@ client/                    # app 内运行（仅 React Native API）
 - **多 daemon 装同一插件**：app 0.8 按 `插件id/贡献id` 合并侧边栏贡献为单条目，渲染时优先「当前 host 的实例」（`packages/app/src/plugins/sidebar-items.tsx` 的 `selectTarget`），多实例时面板头部有 host 切换器（会话级记忆）。插件侧无法影响该选择；防冲突手段是镜像分区（见上一条）。
 - **点击行为**：`navigation.openAgent({agentId})` 跳转 reveal 聊天页；远程 host 降级为 `paseo agent open --server` CLI（需要 host 带 serverId，relay 天然有、directTcp 由 app 镜像注入）。曾有过 explorer 侧边栏 Session detail 面板（addWorkspacePanel/openPanel），因宿主面板守卫依赖「该 host 上插件已安装且 workspace/agent 在 store」、跨 host 无法工作（沙箱 daemon 不装插件时 persisted tab 稳定落在 unavailable），已移除。
 - **视图偏好**：`useSettings(boardPreferences)`（host 作用域持久化），未 ready 时用默认值。
+- **侧边栏入口位置（按平台在注册阶段切换）**：iOS/Android 原生端（`Platform.OS` 为 `ios`/`android`）调用 `addSidebarHeaderItem`：手机竖屏显示在顶部「使用情况（Usage）」下方的可折叠 Plugins 分组，平板宽屏显示在工作区列表上方；桌面 Electron / Web 调用 `addSidebarFooterItem`：宽屏在底部 Footer 区与「使用情况」同区，窄屏 Web 收进「更多（More）」菜单。**绝不能同时注册 header 和 footer**：桌面端 `useVisibleSidebarNavItems()` 按「是否注册」判断，即便组件返回 `null` 也会渲染空导航条和分割线；也不要用 DOM 全局变量或监听 `Dimensions` 切换注册。
+- **i18n**：`client/messages.ts` 用 `defineTranslations` 注册 `en` 与 canonical `zh-CN`；宿主层标签用 `messages.message(...)` 自动跟随 Paseo App 语言（`zh-CN` 显示「看板」，`en` 显示 `Kanban`），UI 内文案用 `useTranslation(messages)` + `client/i18n.ts` helper。语言切换实时生效。
 
 ## 已知平台限制（不要试图"修复"，是 paseo 侧的缺口）
 
@@ -71,7 +79,7 @@ client/                    # app 内运行（仅 React Native API）
 ```bash
 npm install                # 首次
 npm run typecheck          # 改完必跑，零错误为准
-npm test                   # tsx --test server/*.test.ts shared/*.test.ts
+npm test                   # tsx --test server/*.test.ts shared/*.test.ts tests/*.test.ts
 paseo plugin reload paseo-kanban   # 改代码后重载（禁止重启 daemon——会杀掉正在跑的会话）
 paseo plugin logs paseo-kanban     # daemon 侧日志
 paseo plugin ls            # 确认 running 无 error

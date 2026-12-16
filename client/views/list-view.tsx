@@ -1,4 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
+import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -12,6 +13,7 @@ import {
 import { projectInitial } from "../../shared/model";
 import { buildLanes, type HostCards, type Lane } from "../../shared/session-model";
 import { SessionCardView, type SessionCardActions } from "../components/session-card";
+import { messages } from "../messages";
 
 export interface ListViewProps extends SessionCardActions {
   entries: readonly HostCards<KanbanHost>[];
@@ -53,6 +55,7 @@ function WorkspaceSection({
   ...props
 }: ListViewProps & { lane: Lane<KanbanHost>; multiHost: boolean; styles: Styles }) {
   const { theme, nowMs } = props;
+  const { t } = useTranslation(messages);
   const firstCard = lane.cards[0];
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(lane.title);
@@ -95,7 +98,7 @@ function WorkspaceSection({
         {editing ? (
           <View style={styles.titleEditor}>
             <TextInput
-              accessibilityLabel="Workspace title"
+              accessibilityLabel={t("workspaceTitleAccessibility")}
               autoFocus
               maxLength={200}
               onChangeText={setDraft}
@@ -107,7 +110,7 @@ function WorkspaceSection({
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Save workspace title"
+              accessibilityLabel={t("saveWorkspaceTitle")}
               disabled={saving}
               onPress={() => void saveTitle()}
               style={styles.headerButton}
@@ -120,7 +123,7 @@ function WorkspaceSection({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Cancel title edit"
+              accessibilityLabel={t("cancelTitleEdit")}
               disabled={saving}
               onPress={() => {
                 setDraft(lane.title);
@@ -144,7 +147,7 @@ function WorkspaceSection({
             {lane.host.reachable && lane.workspaceId ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Edit title for ${lane.title}`}
+                accessibilityLabel={t("editWorkspaceTitle", { title: lane.title })}
                 onPress={() => {
                   setDraft(lane.title);
                   setEditing(true);
@@ -172,7 +175,7 @@ function WorkspaceSection({
               <>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Confirm archive workspace"
+                  accessibilityLabel={t("confirmArchiveWorkspace")}
                   onPress={archive}
                   style={styles.headerButton}
                 >
@@ -185,7 +188,7 @@ function WorkspaceSection({
                 {!archiving ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Cancel archive workspace"
+                    accessibilityLabel={t("cancelArchiveWorkspace")}
                     onPress={() => setConfirmArchive(false)}
                     style={styles.headerButton}
                   >
@@ -196,7 +199,7 @@ function WorkspaceSection({
             ) : (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Archive workspace ${lane.title}`}
+                accessibilityLabel={t("archiveWorkspace", { title: lane.title })}
                 onPress={() => setConfirmArchive(true)}
                 style={styles.headerButton}
               >

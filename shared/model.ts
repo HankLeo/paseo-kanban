@@ -9,6 +9,11 @@ export const AGENT_ACTIVITIES = ["waiting", "unread", "working", "failing", "idl
 
 export type AgentActivity = (typeof AGENT_ACTIVITIES)[number];
 
+/** Activities shown by default: everything except idle sessions. */
+export const DEFAULT_ACTIVITY_FILTERS: readonly AgentActivity[] = AGENT_ACTIVITIES.filter(
+  (activity) => activity !== "idle",
+);
+
 export const AGENT_ACTIVITY_LABELS: Record<AgentActivity, string> = {
   waiting: "Waiting for your answer",
   unread: "Finished, not read yet",

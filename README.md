@@ -47,7 +47,7 @@ paseo plugin install "$PWD"
 远程 host 连接串与本地缓存均以仅属主权限存放：
 
 ```text
-$PASEO_HOME/plugin-data/paseo-kanban/app-hosts.json   # app host 注册表镜像（凭据级，全量替换）
+$PASEO_HOME/plugin-data/paseo-kanban/app-hosts.json   # app host 注册表镜像（凭据级，按 app 实例分区替换）
 $PASEO_HOME/plugin-data/paseo-kanban/hosts.json      # 手动添加的远程 host（凭据级，含配对材料）
 $PASEO_HOME/plugin-data/paseo-kanban/snapshot.json   # 最近一次成功快照（离线展示用）
 $PASEO_HOME/plugin-data/paseo-kanban/marks.json      # 会话未读标记

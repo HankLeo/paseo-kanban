@@ -98,9 +98,9 @@ export function mergeAppHostRecords(
   appId: string,
   reservedNames: ReadonlySet<string>,
 ): AppHostRecord[] {
-  const kept = appId
-    ? previous.filter((record) => record.appId !== appId)
-    : previous.filter((record) => record.appId === "");
+  // Replace only the caller's partition. An empty appId owns the pre-partition records
+  // ("") and must never drop records belonging to named app partitions.
+  const kept = previous.filter((record) => record.appId !== appId);
   const byServerId = new Map(kept.map((record) => [record.serverId, record]));
   const ownPrevious = new Map(
     previous.filter((record) => record.appId === appId).map((record) => [record.serverId, record] as const),
@@ -207,8 +207,13 @@ export function writeAppHosts(
   entries: readonly AppHostSyncInputEntry[],
   options: { appId?: string; localServerId?: string; reservedNames?: ReadonlySet<string> } = {},
 ): { synced: number; changed: boolean } {
-  const localNameChanged = writeLocalHostName(entries, options.localServerId);
   const appId = options.appId ?? "";
+  // Legacy/native clients without an appId can send an empty mirror; ignore it so it
+  // cannot wipe named app partitions or the persisted local host name.
+  if (!appId && entries.length === 0) {
+    return { synced: readAppHosts().length, changed: false };
+  }
+  const localNameChanged = writeLocalHostName(entries, options.localServerId);
   const incoming = toAppHostRecords(entries, options);
   const records = mergeAppHostRecords(readAppHosts(), incoming, appId, options.reservedNames ?? new Set());
   const serialized = `${JSON.stringify(records, null, 2)}\n`;

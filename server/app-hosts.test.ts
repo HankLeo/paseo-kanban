@@ -193,11 +193,142 @@ test("clears the persisted local name when the mirror drops the local profile", 
   const { writeAppHosts: writeFresh, readLocalHostName: readName } = await import(
     `./app-hosts?test=${Date.now()}clear`
   );
-  writeFresh([{ serverId: "srv_local", label: "MacBookPro" }], { localServerId: "srv_local" });
+  writeFresh([{ serverId: "srv_local", label: "MacBookPro" }], {
+    appId: "app-desktop",
+    localServerId: "srv_local",
+  });
   assert.equal(readName(), "MacBookPro");
-  const result = writeFresh([], { localServerId: "srv_local" });
+  const result = writeFresh([], { appId: "app-desktop", localServerId: "srv_local" });
   assert.equal(result.changed, true);
   assert.equal(readName(), null);
+});
+
+test("preserves desktop mirror and local name when a legacy app syncs an empty mirror", async () => {
+  const home = mkdtempSync(join(tmpdir(), "paseo-kanban-local-name-preserve-"));
+  const originalPaseoHome = process.env.PASEO_HOME;
+  process.env.PASEO_HOME = home;
+  try {
+    const { writeAppHosts: writeFresh, readAppHosts: readFresh, readLocalHostName: readName } = await import(
+      `./app-hosts?test=${Date.now()}preserve`
+    );
+    assert.deepEqual(
+      writeFresh(
+        [
+          { serverId: "srv_local", label: "MacBookPro" },
+          { serverId: "srv_devbox", label: "devbox", connection: { type: "directTcp" as const, endpoint: "devbox:6767" } },
+        ],
+        { appId: "app-desktop", localServerId: "srv_local" },
+      ),
+      { synced: 1, changed: true },
+    );
+    const hostsFile = join(home, "plugin-data", "paseo-kanban", "app-hosts.json");
+    const localNameFile = join(home, "plugin-data", "paseo-kanban", "local-host.json");
+    const hostsBefore = readFileSync(hostsFile, "utf8");
+    const localNameBefore = readFileSync(localNameFile, "utf8");
+    assert.equal(readName(), "MacBookPro");
+
+    // Mobile native / pre-partition clients have no appId and send an empty mirror.
+    assert.deepEqual(writeFresh([], { localServerId: "srv_local" }), { synced: 1, changed: false });
+    assert.deepEqual(
+      readFresh().map((record: { appId: string; serverId: string; name: string }) => ({
+        appId: record.appId,
+        serverId: record.serverId,
+        name: record.name,
+      })),
+      [{ appId: "app-desktop", serverId: "srv_devbox", name: "devbox" }],
+    );
+    assert.equal(readName(), "MacBookPro");
+    assert.equal(readFileSync(hostsFile, "utf8"), hostsBefore);
+    assert.equal(readFileSync(localNameFile, "utf8"), localNameBefore);
+  } finally {
+    if (originalPaseoHome === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = originalPaseoHome;
+  }
+});
+
+test("merges no-appId syncs into the empty partition without touching named partitions", () => {
+  const previous = [
+    ...toAppHostRecords(
+      [{ serverId: "srv_shared", label: "shared", connection: { type: "directTcp", endpoint: "shared:6767" } }],
+      { appId: "app-desktop", now: "2026-09-16T08:00:00.000Z" },
+    ),
+    ...toAppHostRecords(
+      [{ serverId: "srv_other", label: "other", connection: { type: "directTcp", endpoint: "other:6767" } }],
+      { appId: "app-laptop", now: "2026-09-16T08:00:00.000Z" },
+    ),
+    ...toAppHostRecords(
+      [{ serverId: "srv_stale", label: "stale", connection: { type: "directTcp", endpoint: "stale:6767" } }],
+      { now: "2026-09-16T08:00:00.000Z" },
+    ),
+  ];
+  const incoming = toAppHostRecords(
+    [
+      {
+        serverId: "srv_shared",
+        label: "shared-legacy",
+        connection: { type: "relay", relayEndpoint: "relay:443", daemonPublicKeyB64: "pk" },
+      },
+      { serverId: "srv_legacy", label: "legacy", connection: { type: "directTcp", endpoint: "legacy:6767" } },
+    ],
+    { now: "2026-09-16T09:00:00.000Z" },
+  );
+  const merged = mergeAppHostRecords(previous, incoming, "", new Set());
+  const byServerId = new Map(merged.map((record) => [record.serverId, record]));
+  assert.deepEqual([...byServerId.keys()].sort(), ["srv_legacy", "srv_other", "srv_shared"]);
+  // The named partitions keep their records, including ownership of the shared daemon.
+  assert.equal(byServerId.get("srv_shared")?.appId, "app-desktop");
+  assert.ok(byServerId.get("srv_shared")?.host.startsWith("tcp://"));
+  assert.equal(byServerId.get("srv_other")?.appId, "app-laptop");
+  // The "" partition is replaced: the stale pre-partition record is dropped.
+  assert.equal(byServerId.get("srv_legacy")?.appId, "");
+  assert.equal(byServerId.get("srv_stale"), undefined);
+});
+
+test("keeps named partitions when a no-appId sync writes non-empty entries", async () => {
+  const home = mkdtempSync(join(tmpdir(), "paseo-kanban-app-hosts-legacy-partition-"));
+  const originalPaseoHome = process.env.PASEO_HOME;
+  process.env.PASEO_HOME = home;
+  try {
+    const { writeAppHosts: writeFresh, readAppHosts: readFresh } = await import(
+      `./app-hosts?test=${Date.now()}legacy-partition`
+    );
+    writeFresh(
+      [{ serverId: "srv_stale", label: "stale", connection: { type: "directTcp" as const, endpoint: "stale:6767" } }],
+      {},
+    );
+    writeFresh(
+      [{ serverId: "srv_shared", label: "shared", connection: { type: "directTcp" as const, endpoint: "shared:6767" } }],
+      { appId: "app-desktop" },
+    );
+    const result = writeFresh(
+      [
+        {
+          serverId: "srv_shared",
+          label: "shared-legacy",
+          connection: { type: "directTcp" as const, endpoint: "shared-legacy:6767" },
+        },
+        { serverId: "srv_legacy", label: "legacy", connection: { type: "directTcp" as const, endpoint: "legacy:6767" } },
+      ],
+      {},
+    );
+    assert.deepEqual(result, { synced: 2, changed: true });
+    const records = readFresh();
+    assert.deepEqual(
+      records
+        .map((record: { appId: string; serverId: string }) => `${record.appId}:${record.serverId}`)
+        .sort(),
+      [":srv_legacy", "app-desktop:srv_shared"],
+    );
+    const shared = records.find((record: { serverId: string }) => record.serverId === "srv_shared");
+    assert.equal(shared?.name, "shared");
+    assert.equal(shared?.host, "tcp://shared:6767");
+    const legacy = records.find((record: { serverId: string }) => record.serverId === "srv_legacy");
+    assert.equal(legacy?.appId, "");
+    assert.equal(legacy?.name, "legacy");
+  } finally {
+    if (originalPaseoHome === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = originalPaseoHome;
+  }
 });
 
 test("readAppHosts tolerates a corrupt mirror file", async () => {

@@ -35,7 +35,7 @@ import {
   LANE_DIMENSION_MESSAGE_KEYS,
 } from "./i18n";
 import { messages } from "./messages";
-import { kanbanAppInstanceId, readAppHostRegistry } from "./web";
+import { readAppHostMirror } from "./web";
 import { GanttView } from "./views/gantt-view";
 import { ListView } from "./views/list-view";
 import { SwimlaneView } from "./views/swimlane-view";
@@ -95,9 +95,13 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
       // Mirror the app's own host registry first so daemons added in Paseo appear
       // on the board on the next refresh without any plugin-side setup. The app instance
       // id partitions the mirror: another machine's app syncing into this daemon keeps
-      // the hosts this machine's app mirrored.
+      // the hosts this machine's app mirrored. Native apps and unreadable registries skip
+      // the sync entirely so they can never wipe a desktop app's partition.
       try {
-        await syncHosts({ hosts: readAppHostRegistry(), localServerId: host.id, appId: kanbanAppInstanceId() });
+        const mirror = readAppHostMirror();
+        if (mirror) {
+          await syncHosts({ hosts: mirror.hosts, localServerId: host.id, appId: mirror.appId });
+        }
       } catch {
         // Host mirroring is best-effort; a failure never blocks the board snapshot.
       }

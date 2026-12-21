@@ -23,15 +23,16 @@ shared/                    # 两端共用（纯逻辑，禁止 Node/RN API）
 server/                    # daemon 子进程（可用 Node API）
   snapshot.ts              #   多 host 盘点（持久 PaseoClient 连接、30s 缓存、离线快照）
   hosts.ts                 #   手动远程 host 注册表（hosts.json，0600）
-  app-hosts.ts             #   app host 注册表镜像（app-hosts.json，全量替换语义）
+  app-hosts.ts             #   app host 注册表镜像（app-hosts.json，按 app 实例分区替换语义）
   unread-marks.ts          #   未读标记持久化（marks.json）
   open-agent.ts            #   远程会话跳转（paseo agent open --server CLI）
   paseo-home.ts            #   PASEO_HOME 解析
   *.test.ts                #   node:test 单测
 client/                    # app 内运行（仅 React Native API）
   kanban-surface.tsx       #   主 surface：数据装配、过滤、工具栏、视图分发
+  app-host-mirror.ts       #   纯函数：读取 app host 注册表镜像（不可读 → null 跳过，合法空数组 → 清空自身分区）
   sidebar-placement.ts     #   纯函数：按平台 + 视口宽度（<600 compact）决定 header/footer，并绑定尺寸变化
-  web.ts                   #   【唯一允许 DOM 全局的文件】读 app host 注册表（localStorage，Platform.OS==="web" 门控）
+  web.ts                   #   【唯一允许 DOM 全局的文件】薄封装 Platform.OS 与 localStorage 供 app-host-mirror 使用
   messages.ts              #   defineTranslations({ resources: { en, "zh-CN" } })
   i18n.ts                  #   枚举/相对时间 helper（供 client 组件配合 useTranslation(messages)）
   locales/                 #   en.json / zh-CN.json（key 与占位符由 tests/messages.test.ts 校验）
@@ -40,6 +41,7 @@ client/                    # app 内运行（仅 React Native API）
 tests/                     # 纯 Node 单测（放在 client/ 外，避免 client 引入 Node API）
   messages.test.ts         #   en/zh-CN key、占位符、复数回退与日期 formatter
   sidebar-placement.test.ts #   resolveSidebarSection 与 bindSidebarPlacement 单测
+  app-host-mirror.test.ts  #   readMirrorPayload 的三态语义、存储异常与连接优先级单测
 ```
 
 ## 硬性约束（违反即构建失败或线上 bug）
@@ -74,7 +76,7 @@ tests/                     # 纯 Node 单测（放在 client/ 外，避免 clien
 - agent/workspace 只有 createdAt/updatedAt/activityAt/statusEnteredAt/attentionTimestamp 等字段，**无历史状态流转记录** → 甘特条是生命期而非状态迁移。
 - 全局 surface 里没有 `PluginClientStateProvider`，`useWorkspace/useAgent` 只在 workspace 面板内可用 → surface 数据走 RPC。
 - app.paseo.sh 托管 web app 构建可能落后于桌面 app，属宿主版本问题，不要在插件侧绕行。
-- iOS/Android 无 localStorage，app host 自动镜像静默关闭（手动 Add host 仍可用）。
+- iOS/Android 无 localStorage，客户端跳过 app host 自动镜像 RPC；服务端也会忽略无 appId 的空同步，避免清掉桌面端分区与 local-host.json（手动 Add host 仍可用）。
 
 ## 开发命令
 

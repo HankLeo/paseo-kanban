@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PaseoAgent, PaseoWorkspace } from "@getpaseo/client";
+import { AGENT_ACTIVITIES, DEFAULT_ACTIVITY_FILTERS, type AgentActivity } from "./model";
 import { buildGanttSections, buildLanes, buildSessionCards } from "./session-model";
 
 function agent(overrides: Record<string, unknown>): PaseoAgent {
@@ -54,6 +55,19 @@ test("builds cards for root sessions and skips archived or archiving entries", (
   assert.equal(cards[0]?.activity, "idle");
   assert.equal(cards[0]?.workspaceName, "Workspace One");
   assert.equal(cards[0]?.branch, "main");
+});
+
+test("default activity filters exclude idle while preserving the remaining activity order", () => {
+  const expected: readonly AgentActivity[] = AGENT_ACTIVITIES.filter((activity) => activity !== "idle");
+  assert.equal(DEFAULT_ACTIVITY_FILTERS.includes("idle"), false);
+  assert.equal(AGENT_ACTIVITIES.includes("idle"), true);
+  assert.deepEqual(DEFAULT_ACTIVITY_FILTERS, expected);
+  assert.deepEqual([...DEFAULT_ACTIVITY_FILTERS], ["waiting", "unread", "working", "failing"]);
+  // Every activity in AGENT_ACTIVITIES is either idle or included in the defaults.
+  assert.deepEqual(
+    AGENT_ACTIVITIES.filter((activity) => activity === "idle" || DEFAULT_ACTIVITY_FILTERS.includes(activity)),
+    [...AGENT_ACTIVITIES],
+  );
 });
 
 test("an active unread mark promotes an idle session to unread", () => {

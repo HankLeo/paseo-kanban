@@ -19,7 +19,7 @@ import {
   type KanbanHost,
 } from "../shared/contracts";
 import { themeScheme } from "../shared/colors";
-import { AGENT_ACTIVITIES, type AgentActivity } from "../shared/model";
+import { DEFAULT_ACTIVITY_FILTERS, type AgentActivity } from "../shared/model";
 import { boardPreferences } from "../shared/preferences";
 import {
   LANE_DIMENSIONS,
@@ -86,7 +86,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
   const [hostFilter, setHostFilter] = useState("all");
   const [providerFilter, setProviderFilter] = useState("all");
   const [activityFilters, setActivityFilters] = useState<ReadonlySet<AgentActivity>>(
-    () => new Set(AGENT_ACTIVITIES),
+    () => new Set(DEFAULT_ACTIVITY_FILTERS),
   );
 
   const snapshot = useQuery({

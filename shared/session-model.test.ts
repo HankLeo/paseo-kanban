@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PaseoAgent, PaseoWorkspace } from "@getpaseo/client";
 import { AGENT_ACTIVITIES, DEFAULT_ACTIVITY_FILTERS, type AgentActivity } from "./model";
-import { buildGanttSections, buildLanes, buildSessionCards } from "./session-model";
+import { buildGanttSections, buildLanes, buildSessionCards, filterSessionCards } from "./session-model";
 
 function agent(overrides: Record<string, unknown>): PaseoAgent {
   return {
@@ -103,7 +103,70 @@ test("nests subagent sessions under their parent and keeps foreign-workspace chi
   const byId = new Map(cards.map((card) => [card.id, card]));
   assert.equal(cards.length, 2);
   assert.deepEqual(byId.get("parent")?.children.map((child) => child.id), ["child"]);
+  assert.equal(byId.get("parent")?.hasParent, false);
+  assert.equal(byId.get("parent")?.parentAgentId, null);
   assert.equal(byId.get("child-elsewhere")?.workspaceId, "ws2");
+  assert.equal(byId.get("child-elsewhere")?.hasParent, true);
+  assert.equal(byId.get("child-elsewhere")?.parentAgentId, "parent");
+  assert.equal(byId.get("child-elsewhere")?.parentServerId, null);
+});
+
+test("records parent metadata for nested, detached, orphan, and cross-host subagents", () => {
+  const cards = buildSessionCards({
+    workspaces: [workspace({}), workspace({ id: "ws2", title: "Workspace Two" })],
+    agents: [
+      agent({ id: "root" }),
+      agent({ id: "child", labels: { "paseo.parent-agent-id": "root" } }),
+      agent({
+        id: "foreign",
+        workspaceId: "ws2",
+        labels: { "paseo.parent-agent-id": "root" },
+      }),
+      agent({
+        id: "remote-child",
+        labels: { "paseo.parent-agent-id": "remote-parent", "paseo.parent-server-id": "server-b" },
+      }),
+      agent({ id: "orphan", labels: { "paseo.parent-agent-id": "ghost" } }),
+    ],
+    unreadMarks: {},
+  });
+  const byId = new Map(cards.map((card) => [card.id, card]));
+  assert.equal(byId.get("root")?.hasParent, false);
+  assert.equal(byId.get("root")?.parentAgentId, null);
+  assert.equal(byId.get("root")?.parentServerId, null);
+  assert.deepEqual(byId.get("root")?.children.map((child) => child.id), ["child"]);
+  assert.equal(byId.get("child"), undefined);
+  assert.equal(byId.get("foreign")?.hasParent, true);
+  assert.equal(byId.get("foreign")?.parentAgentId, "root");
+  assert.equal(byId.get("remote-child")?.hasParent, true);
+  assert.equal(byId.get("remote-child")?.parentAgentId, "remote-parent");
+  assert.equal(byId.get("remote-child")?.parentServerId, "server-b");
+  assert.equal(byId.get("orphan")?.hasParent, true);
+  assert.equal(byId.get("orphan")?.parentAgentId, "ghost");
+});
+
+test("filterSessionCards hides subagent cards and nested children when requested", () => {
+  const cards = buildSessionCards({
+    workspaces: [workspace({}), workspace({ id: "ws2", title: "Workspace Two" })],
+    agents: [
+      agent({ id: "root" }),
+      agent({ id: "child", labels: { "paseo.parent-agent-id": "root" } }),
+      agent({
+        id: "foreign",
+        workspaceId: "ws2",
+        labels: { "paseo.parent-agent-id": "root" },
+      }),
+    ],
+    unreadMarks: {},
+  });
+
+  const shown = filterSessionCards(cards);
+  assert.deepEqual(shown.map((card) => card.id).sort(), ["foreign", "root"]);
+  assert.equal(shown.find((card) => card.id === "root")?.children.length, 1);
+
+  const hidden = filterSessionCards(cards, { hideSubagents: true });
+  assert.deepEqual(hidden.map((card) => card.id), ["root"]);
+  assert.equal(hidden[0]?.children.length, 0);
 });
 
 test("sorts cards by activity rank then recency", () => {

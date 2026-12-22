@@ -83,6 +83,8 @@ test("messages resolve in English and Simplified Chinese", () => {
   assert.equal(runtime.t(messages, "hostCount", { count: 2 }), "2 hosts");
   assert.equal(runtime.t(messages, "timeMinutes", { count: 5 }), "5m");
   assert.equal(runtime.t(messages, "moreSubagents", { count: 1 }), "+1 more subagent");
+  assert.equal(runtime.t(messages, "hideSubagents"), "Hide sub-sessions");
+  assert.equal(runtime.t(messages, "subagentBadge"), "Subagent");
   assert.equal(
     runtime.t(messages, "summary", {
       hosts: runtime.t(messages, "hostCount", { count: 2 }),
@@ -112,6 +114,8 @@ test("messages resolve in English and Simplified Chinese", () => {
   assert.equal(runtime.t(messages, "removeHost", { name: "dev" }), "移除 dev");
   assert.equal(runtime.t(messages, "activityWaiting"), "等待回复");
   assert.equal(runtime.t(messages, "activityUnread"), "已完成（未读）");
+  assert.equal(runtime.t(messages, "hideSubagents"), "隐藏子会话");
+  assert.equal(runtime.t(messages, "subagentBadge"), "子会话");
   runtime.dispose();
 });
 

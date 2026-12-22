@@ -25,6 +25,7 @@ import {
   LANE_DIMENSIONS,
   GANTT_WINDOW_IDS,
   buildSessionCards,
+  filterSessionCards,
   type HostCards,
   type LaneDimension,
   type SessionCard,
@@ -88,6 +89,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
   const [activityFilters, setActivityFilters] = useState<ReadonlySet<AgentActivity>>(
     () => new Set(DEFAULT_ACTIVITY_FILTERS),
   );
+  const [hideSubagents, setHideSubagents] = useState(false);
 
   const snapshot = useQuery({
     queryKey: SNAPSHOT_KEY,
@@ -178,13 +180,16 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
     () =>
       visibleHosts.map((host) => ({
         host,
-        cards: buildSessionCards({
-          workspaces: host.workspaces,
-          agents: host.agents,
-          unreadMarks: marks,
-        }),
+        cards: filterSessionCards(
+          buildSessionCards({
+            workspaces: host.workspaces,
+            agents: host.agents,
+            unreadMarks: marks,
+          }),
+          { hideSubagents },
+        ),
       })),
-    [visibleHosts, marks],
+    [visibleHosts, marks, hideSubagents],
   );
   const providers = useMemo(() => {
     const labels = new Map<string, string>();
@@ -328,6 +333,8 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
             return next;
           })
         }
+        hideSubagents={hideSubagents}
+        onToggleHideSubagents={() => setHideSubagents((value) => !value)}
         onAddHost={(name, host) => add.mutate({ name, host })}
         addPending={add.isPending}
         addError={add.error ? add.error.message : null}

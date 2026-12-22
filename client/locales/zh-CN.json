@@ -16,6 +16,8 @@
   "activityWorking": "运行中",
   "activityFailing": "失败",
   "activityIdle": "空闲",
+  "hideSubagents": "隐藏子会话",
+  "subagentBadge": "子会话",
   "allProviders": "全部提供方",
   "allHosts": "全部主机",
   "hostCount_one": "{{count}} 台主机",

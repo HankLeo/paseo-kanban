@@ -16,6 +16,8 @@
   "activityWorking": "Working",
   "activityFailing": "Failed",
   "activityIdle": "Idle",
+  "hideSubagents": "Hide sub-sessions",
+  "subagentBadge": "Subagent",
   "allProviders": "All providers",
   "allHosts": "All hosts",
   "hostCount_one": "{{count}} host",

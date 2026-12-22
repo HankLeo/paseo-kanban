@@ -103,6 +103,11 @@ export function SessionCardView(props: SessionCardViewProps) {
           <Text style={styles.meta} numberOfLines={1}>
             {card.model || card.providerName}
           </Text>
+          {card.hasParent ? (
+            <View style={styles.subagentBadge}>
+              <Text style={styles.subagentBadgeText}>{t("subagentBadge")}</Text>
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.metaRow}>
@@ -267,6 +272,16 @@ function createStyles(theme: PluginTheme, compact: boolean, dense: boolean) {
     time: { color: theme.colors.foregroundMuted, fontSize: 10, flexShrink: 0, marginTop: 1 },
     metaRow: { flexDirection: "row", alignItems: "center", gap: 8 },
     meta: { color: theme.colors.foregroundMuted, fontSize: 11, flexShrink: 1 },
+    subagentBadge: {
+      flexShrink: 0,
+      paddingHorizontal: 5,
+      paddingVertical: 1,
+      borderRadius: 4,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors.surface2,
+    },
+    subagentBadgeText: { color: theme.colors.foregroundMuted, fontSize: 9, fontWeight: "700" },
     workspaceLink: { flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 1, minWidth: 0 },
     workspaceLinkText: { color: theme.colors.accent, fontSize: 11 },
     prRow: { flexDirection: "row", alignItems: "center", gap: 4 },

@@ -5,6 +5,7 @@ import {
   type DashPullRequest,
   deriveAgentActivity,
   getParentAgentId,
+  getParentServerId,
   isWorkspaceRootAgent,
   parseTime,
   providerLabel,
@@ -47,6 +48,12 @@ export interface SessionCard {
   branch: string | null;
   pullRequest: DashPullRequest | null;
   workspaceLabels: readonly string[];
+  /** Parent agent id from Paseo's `paseo.parent-agent-id` label; null for root sessions. */
+  parentAgentId: string | null;
+  /** Parent daemon server id from `paseo.parent-server-id`; null means same host or unset. */
+  parentServerId: string | null;
+  /** True when the session has a parent label, i.e. it is a subagent session. */
+  hasParent: boolean;
   /** Subagent sessions owned by this session, most important first. */
   children: readonly SessionChild[];
   /** ISO timestamp of an active plugin-owned unread mark, or null. */
@@ -130,6 +137,8 @@ export function buildSessionCards(input: {
     );
     const mark = input.unreadMarks[agent.id];
     const marked = isUnreadMarkActive(mark, lastActivityAtMs);
+    const parentAgentId = getParentAgentId(agent);
+    const parentServerId = getParentServerId(agent);
     let activity = deriveAgentActivity(agent);
     let unreadMarkedAt: string | null = null;
     if (activity === "idle" && marked && mark) {
@@ -159,11 +168,37 @@ export function buildSessionCards(input: {
       branch: normalizeBranch(workspace.gitRuntime?.currentBranch),
       pullRequest: toDashPullRequest(workspace),
       workspaceLabels: workspace.labels ?? [],
+      parentAgentId,
+      parentServerId,
+      hasParent: parentAgentId !== null,
       children,
       unreadMarkedAt,
     });
   }
   return cards.sort(compareCards);
+}
+
+export interface SessionCardFilterOptions {
+  /** Hide subagent sessions: drop standalone subagent cards and clear nested children lists. */
+  hideSubagents?: boolean;
+}
+
+/**
+ * Applies board visibility filters to built cards. A subagent session either nests under its
+ * parent card or, when the parent is absent or in another workspace, appears as a standalone
+ * card; hiding subagents removes both forms.
+ */
+export function filterSessionCards(
+  cards: readonly SessionCard[],
+  options: SessionCardFilterOptions = {},
+): SessionCard[] {
+  if (!options.hideSubagents) return [...cards];
+  const visible: SessionCard[] = [];
+  for (const card of cards) {
+    if (card.hasParent) continue;
+    visible.push(card.children.length > 0 ? { ...card, children: [] } : card);
+  }
+  return visible;
 }
 
 function normalizeBranch(branch: string | null | undefined): string | null {

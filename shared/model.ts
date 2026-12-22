@@ -74,6 +74,7 @@ export interface DashPullRequest {
 }
 
 export const PARENT_AGENT_ID_LABEL = "paseo.parent-agent-id";
+export const PARENT_SERVER_ID_LABEL = "paseo.parent-server-id";
 
 const PROVIDER_LABELS: Record<string, string> = {
   claude: "Claude",
@@ -106,9 +107,17 @@ export function parseTime(value: string | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export function getParentAgentId(agent: Pick<PaseoAgent, "labels">): string | null {
-  const value = agent.labels?.[PARENT_AGENT_ID_LABEL];
+function readLabel(agent: Pick<PaseoAgent, "labels">, key: string): string | null {
+  const value = agent.labels?.[key];
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+export function getParentAgentId(agent: Pick<PaseoAgent, "labels">): string | null {
+  return readLabel(agent, PARENT_AGENT_ID_LABEL);
+}
+
+export function getParentServerId(agent: Pick<PaseoAgent, "labels">): string | null {
+  return readLabel(agent, PARENT_SERVER_ID_LABEL);
 }
 
 /**

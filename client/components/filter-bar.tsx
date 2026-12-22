@@ -32,6 +32,8 @@ export interface FilterBarProps {
   onProviderFilter(id: string): void;
   activityFilters: ReadonlySet<AgentActivity>;
   onToggleActivity(activity: AgentActivity): void;
+  hideSubagents: boolean;
+  onToggleHideSubagents(): void;
   onAddHost(name: string, host: string): void;
   addPending: boolean;
   addError: string | null;
@@ -150,6 +152,27 @@ export function FilterBar(props: FilterBarProps) {
             </Pressable>
           );
         })}
+        <View style={styles.divider} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: props.hideSubagents }}
+          onPress={props.onToggleHideSubagents}
+          style={[
+            styles.activityChip,
+            props.hideSubagents
+              ? { borderColor: theme.colors.accent, backgroundColor: `${theme.colors.accent}18` }
+              : null,
+          ]}
+        >
+          <Icon
+            name="ListTree"
+            size={12}
+            color={props.hideSubagents ? theme.colors.accent : theme.colors.foregroundMuted}
+          />
+          <Text style={[styles.activityChipText, props.hideSubagents ? { color: theme.colors.accent } : null]}>
+            {t("hideSubagents")}
+          </Text>
+        </Pressable>
       </ScrollView>
 
       {showConfig ? (

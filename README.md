@@ -24,7 +24,7 @@ paseo plugin install "$PWD"
 
 ## 点击行为
 
-- **点卡片 / 甘特条 / 子会话条目**：本机会话 → 跳转打开该会话（`navigation.openAgent`）；远程会话 → 通过 `paseo agent open --server` 在桌面端打开。
+- **点卡片 / 甘特条 / 子会话条目**：通过宿主 `navigation.openAgent({ agentId, serverId? })` 在 Paseo app 内跳转到对应会话，本机与远程 host 均可直接打开（客户端需已注册目标 host）；旧版宿主不支持跨 host 导航时回退桌面端打开。
 - **点卡片上的 workspace 名**：跳转到该 workspace 页面。
 - 子 agent 会话嵌在父卡片内，可独立点击直达。
 
@@ -70,7 +70,7 @@ $PASEO_HOME/plugin-data/paseo-kanban/marks.json      # 会话未读标记
 
 - Paseo 不暴露会话的历史状态流转，甘特条表示**生命期**而非状态迁移。
 - 看板为只读 + 快捷操作，不支持拖拽改状态（状态是从实时数据派生的）。
-- 远程 host 的「展开侧边栏定位」不可用（app 侧边栏只连本机 daemon），远程会话跳转走 CLI 打开。
+- 远程 host 跳转依赖 Paseo 客户端已注册并连接该 host；客户端缺少该 host 时无法直接打开其会话。
 
 ## 来源
 

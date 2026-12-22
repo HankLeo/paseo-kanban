@@ -89,7 +89,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
   const [activityFilters, setActivityFilters] = useState<ReadonlySet<AgentActivity>>(
     () => new Set(DEFAULT_ACTIVITY_FILTERS),
   );
-  const [hideSubagents, setHideSubagents] = useState(false);
+  const [hideSubagents, setHideSubagents] = useState(true);
 
   const snapshot = useQuery({
     queryKey: SNAPSHOT_KEY,

@@ -34,7 +34,7 @@ paseo plugin install "$PWD"
   - **自动镜像（推荐）**：看板客户端会读取 Paseo app 自己的 host 注册表（web/桌面端经 AsyncStorage 落地的 `@paseo:daemon-registry`）并镜像到 daemon 侧——在 Paseo 里添加/移除 host 后，看板在下一个刷新周期（≤30s）自动跟随，无需任何插件侧配置。仅支持 directTcp 与 relay 连接；SSH 隧道类连接 app 专有，无法镜像。
   - **手动添加**：顶部 **Add host**（与 fleet-dashboard 同链路，配对 URL / 直连地址），适合看板运行在另一台机器的 daemon 上、读不到本机 app 注册表的场景。
   - 两个来源独立存储（app-hosts.json 按 app 实例分区合并，见下节；hosts.json 为手动管理），手动条目在重名时优先。
-- host、agent provider（All providers / Claude / Codex …，按快照中真实存在的 provider 生成）与 5 种会话状态的过滤。默认不勾选展示 `idle`（空闲）会话，仍可在顶部状态筛选栏点击「空闲 / Idle」手动勾选查看。另有「隐藏子会话 / Hide sub-sessions」开关：开启后不展示嵌在父卡片内的子会话，也隐藏因父会话不可见或跨 workspace 而单独成卡的子会话。
+- host、agent provider（All providers / Claude / Codex …，按快照中真实存在的 provider 生成）与 5 种会话状态的过滤。默认不勾选展示 `idle`（空闲）会话，仍可在顶部状态筛选栏点击「空闲 / Idle」手动勾选查看。另有默认开启的「隐藏子会话 / Hide sub-sessions」开关：开启后不展示嵌在父卡片内的子会话，也隐藏因父会话不可见或跨 workspace 而单独成卡的子会话；点击可切换显示。
 - 会话快捷操作：打开、归档（进行中/等待确认的会先确认）、标记/取消未读。**未读标记为插件私有**（存于 marks.json，打开会话时自动清除），paseo 未开放设置原生未读/attention 的 API，因此不会同步到 paseo 侧边栏的绿点。
 - workspace 操作：内联改名、归档（列表视图节头有入口）。
 - 离线容错：host 不可达时展示最近一次成功快照并标记 `cached`，不阻塞其他 host。

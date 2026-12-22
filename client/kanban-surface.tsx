@@ -232,19 +232,37 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
   const openSession = useCallback(
     async (host: KanbanHost, card: SessionCard, agentId?: string) => {
       const targetAgentId = agentId ?? card.id;
-      if (host.id === "local") {
-        navigation?.openAgent({ agentId: targetAgentId });
-        if (card.unreadMarkedAt && !agentId) {
-          toggleUnread.mutate({ agentId: card.id, marked: true });
-        }
-        return;
-      }
-      if (!host.serverId) {
+      const isLocalHost = host.id === "local";
+      const serverId = isLocalHost ? null : host.serverId;
+      if (!isLocalHost && !serverId) {
         toast.error(t("relayPairingRequired"));
         return;
       }
+      const clearUnreadMark = () => {
+        if (card.unreadMarkedAt && !agentId) {
+          toggleUnread.mutate({ agentId: card.id, marked: true });
+        }
+      };
+
+      // Prefer in-app navigation, which supports cross-host targets on mobile and desktop.
+      if (navigation) {
+        try {
+          navigation.openAgent({
+            agentId: targetAgentId,
+            ...(serverId ? { serverId } : {}),
+            ...(!isLocalHost && navigation.supportsFocusHost ? { focusHost: true } : {}),
+          });
+          clearUnreadMark();
+        } catch (cause) {
+          toast.error(cause instanceof Error ? cause.message : t("openAgentError"));
+        }
+        return;
+      }
+      if (isLocalHost || !serverId) return;
+      // Older hosts without client navigation fall back to opening the desktop app on the daemon.
       try {
-        await openRemote.mutateAsync({ serverId: host.serverId, agentId: targetAgentId });
+        await openRemote.mutateAsync({ serverId, agentId: targetAgentId });
+        clearUnreadMark();
       } catch (cause) {
         toast.error(cause instanceof Error ? cause.message : t("openAgentError"));
       }

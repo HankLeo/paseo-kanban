@@ -25,7 +25,7 @@ server/                    # daemon 子进程（可用 Node API）
   hosts.ts                 #   手动远程 host 注册表（hosts.json，0600）
   app-hosts.ts             #   app host 注册表镜像（app-hosts.json，按 app 实例分区替换语义）
   unread-marks.ts          #   未读标记持久化（marks.json）
-  open-agent.ts            #   远程会话跳转（paseo agent open --server CLI）
+  open-agent.ts            #   旧宿主回退：daemon 侧拉起桌面端打开会话（paseo:// deep link）
   paseo-home.ts            #   PASEO_HOME 解析
   *.test.ts                #   node:test 单测
 client/                    # app 内运行（仅 React Native API）
@@ -65,7 +65,7 @@ tests/                     # 纯 Node 单测（放在 client/ 外，避免 clien
 - **未读标记**：插件私有（server 端 marks.json，0600），idle + 有效 mark → 显示 unread；打开会话时自动清除。**paseo 未开放设置原生未读的 API，无法同步到 app 侧边栏绿点**（已确认 `PaseoAgentHandle` 无此方法）。
 - **远程 host 双来源**：手动 `hosts.json`（Add host）+ 自动镜像 `app-hosts.json`（客户端经 `client/web.ts` 读 app 注册表 `@paseo:daemon-registry`，随快照周期同步；镜像**按 app 实例分区**——`client/web.ts` 在 localStorage 生成稳定 `appId`，每次同步只替换自己分区，多台机器的 app 互不覆盖，同一 daemon 由先镜像的 app 持有；仅支持 directTcp/relay，SSH 隧道类 app 专有连接跳过；同名时手动优先；`localServerId` 排除本机）。
 - **多 daemon 装同一插件**：app 0.8 按 `插件id/贡献id` 合并侧边栏贡献为单条目，渲染时优先「当前 host 的实例」（`packages/app/src/plugins/sidebar-items.tsx` 的 `selectTarget`），多实例时面板头部有 host 切换器（会话级记忆）。插件侧无法影响该选择；防冲突手段是镜像分区（见上一条）。
-- **点击行为**：`navigation.openAgent({agentId})` 跳转 reveal 聊天页；远程 host 降级为 `paseo agent open --server` CLI（需要 host 带 serverId，relay 天然有、directTcp 由 app 镜像注入）。曾有过 explorer 侧边栏 Session detail 面板（addWorkspacePanel/openPanel），因宿主面板守卫依赖「该 host 上插件已安装且 workspace/agent 在 store」、跨 host 无法工作（沙箱 daemon 不装插件时 persisted tab 稳定落在 unavailable），已移除。
+- **点击行为**：`navigation.openAgent({agentId, serverId?, focusHost?})` 在 Paseo app 内打开对应会话，本机与远程 host 通用（远程 host 需要快照带去重后的 `serverId`，relay 天然有、directTcp 由 app 镜像注入或 `getDaemonStatus` 补全；客户端需已注册目标 host）；宿主无 `navigation` 时才回退 daemon 侧拉起桌面端。曾有过 explorer 侧边栏 Session detail 面板（addWorkspacePanel/openPanel），因宿主面板守卫依赖「该 host 上插件已安装且 workspace/agent 在 store」、跨 host 无法工作（沙箱 daemon 不装插件时 persisted tab 稳定落在 unavailable），已移除。
 - **视图偏好**：`useSettings(boardPreferences)`（host 作用域持久化），未 ready 时用默认值。
 - **侧边栏入口位置（按平台 + 视口 compact/wide 切换）**：判断依据与 Paseo 宿主侧边栏的 `COMPACT_VIEWPORT_MAX_WIDTH = 600` 对齐，纯函数在 `client/sidebar-placement.ts`。仅在原生端（`Platform.OS` 为 `ios`/`android`）且视口处于 compact 宽度（`width < 600`，如 iPhone、Android 手机、iPad Slide Over 极窄分屏）时调用 `addSidebarHeaderItem`，显示在顶部「使用情况（Usage）」下方的 Plugins 分组；其余所有情况——iPad 正常全屏/宽分屏（`width >= 600`）、Android 平板宽屏、桌面 Electron、Web——都调用 `addSidebarFooterItem`，宽屏在左侧底部 Footer 区与「使用情况」同区，窄屏 Web 收进「更多（More）」菜单。原生端通过 `Dimensions.addEventListener("change", ...)` 监听分屏/旋转导致的宽度变化，并利用宿主传给侧边栏组件的权威 `layout.compact` 互补纠正（`syncCompact`，在 `useEffect` 中触发，仅原生端生效）；跨过 600 阈值时先注册新 section 入口、成功后再移除旧入口（注册失败保留旧入口），运行中无效宽度（`0`/`NaN`/负数）直接忽略避免抖动；cleanup 时移除当前入口、取消监听并防晚到事件重注册；Web/桌面端始终 footer，不挂监听。启动瞬间宽度异常时兜底：iPad 默认 footer，其余原生端默认 header。**绝不能同时注册 header 和 footer**：桌面端 `useVisibleSidebarNavItems()` 按「是否注册」判断，即便组件返回 `null` 也会渲染空导航条和分割线。
 - **i18n**：`client/messages.ts` 用 `defineTranslations` 注册 `en` 与 canonical `zh-CN`；宿主层标签用 `messages.message(...)` 自动跟随 Paseo App 语言（`zh-CN` 显示「看板」，`en` 显示 `Kanban`），UI 内文案用 `useTranslation(messages)` + `client/i18n.ts` helper。语言切换实时生效。

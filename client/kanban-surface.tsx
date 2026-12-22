@@ -250,7 +250,6 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
           navigation.openAgent({
             agentId: targetAgentId,
             ...(serverId ? { serverId } : {}),
-            ...(!isLocalHost && navigation.supportsFocusHost ? { focusHost: true } : {}),
           });
           clearUnreadMark();
         } catch (cause) {

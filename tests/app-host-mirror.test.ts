@@ -166,3 +166,90 @@ test("reads profiles in priority order with a stable persisted appId", () => {
   assert.equal(second.appId, first.appId);
   assert.deepEqual(second.hosts, expectedHosts);
 });
+
+test("omits loopback connections when mirroring to a remote target daemon", () => {
+  const registry = [
+    {
+      serverId: "srv_home",
+      label: "Hanks-MacBook-Pro.local",
+      connections: [
+        { id: "sock", type: "directSocket", path: "/tmp/paseo.sock" },
+        { id: "loop", type: "directTcp", endpoint: "localhost:6767" },
+      ],
+    },
+    {
+      serverId: "srv_work",
+      label: "Work-MBP",
+      connections: [
+        { id: "relay", type: "relay", relayEndpoint: "relay.paseo.sh:443", useTls: true, daemonPublicKeyB64: "pk-work" },
+      ],
+    },
+    {
+      serverId: "srv_cloud",
+      label: "Sandbox",
+      connections: [
+        { id: "tcp", type: "directTcp", endpoint: "sandbox.example.test:443", useTls: true },
+      ],
+    },
+  ];
+  const storage = memoryStorage({ [REGISTRY_KEY]: JSON.stringify(registry) });
+  const payload = readMirrorPayload({
+    platform: "web",
+    targetServerId: "srv_work",
+    getStorage: () => storage,
+  });
+  assert.ok(payload);
+  assert.deepEqual(payload.hosts, [
+    // Loopback-only local daemon omits its connection so it cannot poison the remote daemon.
+    { serverId: "srv_home", label: "Hanks-MacBook-Pro.local" },
+    {
+      serverId: "srv_work",
+      label: "Work-MBP",
+      connection: { type: "relay", relayEndpoint: "relay.paseo.sh:443", useTls: true, daemonPublicKeyB64: "pk-work" },
+    },
+    {
+      serverId: "srv_cloud",
+      label: "Sandbox",
+      connection: { type: "directTcp", endpoint: "sandbox.example.test:443", useTls: true },
+    },
+  ]);
+
+  // Unknown targetServerId is also treated as remote and never forwards loopback endpoints.
+  const unknownTarget = readMirrorPayload({
+    platform: "web",
+    targetServerId: "srv_unknown",
+    getStorage: () => storage,
+  });
+  assert.ok(unknownTarget);
+  assert.equal(unknownTarget.hosts.find((h) => h.serverId === "srv_home")?.connection, undefined);
+});
+
+test("allows loopback connections for sibling daemons when the target daemon is local", () => {
+  const registry = [
+    {
+      serverId: "srv_local",
+      label: "Work-MBP",
+      connections: [{ id: "sock", type: "directSocket", path: "/tmp/paseo.sock" }],
+    },
+    {
+      serverId: "srv_sibling",
+      label: "Local-Test",
+      connections: [{ id: "loop2", type: "directTcp", endpoint: "127.0.0.1:6768" }],
+    },
+  ];
+  const storage = memoryStorage({ [REGISTRY_KEY]: JSON.stringify(registry) });
+  const payload = readMirrorPayload({
+    platform: "web",
+    targetServerId: "srv_local",
+    getStorage: () => storage,
+  });
+  assert.ok(payload);
+  assert.deepEqual(payload.hosts, [
+    { serverId: "srv_local", label: "Work-MBP" },
+    {
+      serverId: "srv_sibling",
+      label: "Local-Test",
+      connection: { type: "directTcp", endpoint: "127.0.0.1:6768" },
+    },
+  ]);
+});

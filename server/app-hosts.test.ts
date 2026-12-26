@@ -5,7 +5,9 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   appHostConnectionString,
+  isLoopbackHost,
   mergeAppHostRecords,
+  pruneAppHost,
   readAppHosts,
   toAppHostRecords,
   writeAppHosts,
@@ -112,7 +114,7 @@ test("partitions the mirror per syncing app so apps do not clobber each other", 
 
 test("keeps the owning app's mirror of a shared daemon until it stops listing it", () => {
   const previous = toAppHostRecords(
-    [{ serverId: "srv_x", label: "shared", connection: { type: "directTcp", endpoint: "127.0.0.1:6767" } }],
+    [{ serverId: "srv_x", label: "shared", connection: { type: "directTcp", endpoint: "shared.internal:6767" } }],
     { appId: "app-a", now: "2026-09-16T08:00:00.000Z" },
   );
   const incoming = toAppHostRecords(
@@ -128,6 +130,65 @@ test("keeps the owning app's mirror of a shared daemon until it stops listing it
   assert.equal(merged.length, 1);
   assert.equal(merged[0]?.appId, "app-b");
   assert.match(merged[0]?.host ?? "", /^https:\/\/app\.paseo\.sh/);
+});
+
+test("replaces another app's loopback record when a routable connection arrives", () => {
+  const loopback = toAppHostRecords(
+    [{ serverId: "srv_home", label: "Hanks-MacBook-Pro.local", connection: { type: "directTcp", endpoint: "localhost:6767" } }],
+    { appId: "app-remote", now: "2026-12-26T08:59:22.000Z" },
+  );
+  const routable = toAppHostRecords(
+    [{ serverId: "srv_home", label: "Hank's MacBook Pro", connection: { type: "relay", relayEndpoint: "relay.paseo.sh:443", useTls: true, daemonPublicKeyB64: "pk" } }],
+    { appId: "app-local", now: "2026-12-26T09:05:00.000Z" },
+  );
+  // A routable connection takes over from a loopback mirror.
+  const healed = mergeAppHostRecords(loopback, routable, "app-local", new Set());
+  assert.equal(healed.length, 1);
+  assert.equal(healed[0]?.appId, "app-local");
+  assert.match(healed[0]?.host ?? "", /^https:\/\/app\.paseo\.sh\/#offer=/);
+
+  // A subsequent loopback sync from the remote app cannot overwrite the routable mirror.
+  const kept = mergeAppHostRecords(healed, loopback, "app-remote", new Set());
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0]?.appId, "app-local");
+  assert.match(kept[0]?.host ?? "", /^https:\/\/app\.paseo\.sh\/#offer=/);
+});
+
+test("detects loopback host URLs and prunes matching poisoned records", async () => {
+  assert.equal(isLoopbackHost("tcp://localhost:6767"), true);
+  assert.equal(isLoopbackHost("tcp://127.0.0.1:6767?ssl=true"), true);
+  assert.equal(isLoopbackHost("tcp://[::1]:6767"), true);
+  assert.equal(isLoopbackHost("127.0.0.1:6767"), true);
+  assert.equal(isLoopbackHost("tcp://devbox.example.test:6767"), false);
+  assert.equal(isLoopbackHost("https://app.paseo.sh/#offer=abc"), false);
+
+  const home = mkdtempSync(join(tmpdir(), "paseo-kanban-app-hosts-prune-"));
+  const originalPaseoHome = process.env.PASEO_HOME;
+  process.env.PASEO_HOME = home;
+  try {
+    const {
+      writeAppHosts: writeFresh,
+      readAppHosts: readFresh,
+      pruneAppHost: pruneFresh,
+    } = await import(`./app-hosts?test=${Date.now()}prune`);
+    writeFresh(
+      [
+        { serverId: "srv_bad", label: "bad", connection: { type: "directTcp" as const, endpoint: "localhost:6767" } },
+        { serverId: "srv_good", label: "good", connection: { type: "directTcp" as const, endpoint: "good.example.test:6767" } },
+      ],
+      { appId: "app-remote" },
+    );
+    assert.equal(pruneFresh("srv_bad", "tcp://other:6767"), false);
+    assert.equal(pruneFresh("srv_bad", "tcp://localhost:6767"), true);
+    assert.deepEqual(
+      readFresh().map((r: { serverId: string }) => r.serverId),
+      ["srv_good"],
+    );
+  } finally {
+    if (originalPaseoHome === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = originalPaseoHome;
+  }
+  void pruneAppHost;
 });
 
 test("refreshes the stored timestamp only when the mirrored connection changes", () => {

@@ -29,6 +29,8 @@ export interface AppHostMirrorPayload {
 export interface ReadMirrorPayloadInput {
   readonly platform: string;
   readonly getStorage: () => AppHostMirrorStorage | undefined;
+  /** Server ID of the daemon hosting the board; loopback entries are forwarded only when the app reaches it locally. */
+  readonly targetServerId?: string;
 }
 
 const REGISTRY_STORAGE_KEY = "@paseo:daemon-registry";
@@ -47,12 +49,26 @@ function isLoopbackEndpoint(endpoint: string): boolean {
   return host === "localhost" || host === "::1" || host.startsWith("127.");
 }
 
+function isLocalProfile(profile: Record<string, unknown>): boolean {
+  const connections = Array.isArray(profile.connections) ? profile.connections : [];
+  for (const candidate of connections) {
+    if (!candidate || typeof candidate !== "object") continue;
+    const connection = candidate as Record<string, unknown>;
+    if (connection.type === "directSocket" || connection.type === "directPipe") return true;
+    if (connection.type === "directTcp") {
+      const endpoint = readString(connection.endpoint, 500);
+      if (endpoint && isLoopbackEndpoint(endpoint)) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Pick the connection most likely to work from the daemon hosting the plugin, not from the
  * machine the app runs on: routable direct TCP first, then relay, with loopback TCP last
  * (loopback only helps when app and daemon share a machine).
  */
-function readConnection(profile: Record<string, unknown>): AppHostConnection | null {
+function readConnection(profile: Record<string, unknown>, allowLoopback: boolean): AppHostConnection | null {
   const connections = Array.isArray(profile.connections) ? profile.connections : [];
   const preferredId = readString(profile.preferredConnectionId, 200);
   const candidates = preferredId
@@ -93,7 +109,8 @@ function readConnection(profile: Record<string, unknown>): AppHostConnection | n
     // the plugin cannot reproduce them daemon-side, so those hosts are skipped.
   }
   const routableTcp = usable.find((connection) => connection.type === "directTcp" && !isLoopbackEndpoint(connection.endpoint));
-  return routableTcp ?? usable.find((connection) => connection.type === "relay") ?? usable[0] ?? null;
+  const relay = usable.find((connection) => connection.type === "relay");
+  return routableTcp ?? relay ?? (allowLoopback ? usable[0] ?? null : null);
 }
 
 /**
@@ -118,6 +135,16 @@ export function readMirrorPayload(input: ReadMirrorPayloadInput): AppHostMirrorP
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
+    let allowLoopback = true;
+    if (input.targetServerId) {
+      const target = parsed.find(
+        (profile): profile is Record<string, unknown> =>
+          Boolean(profile) &&
+          typeof profile === "object" &&
+          readString((profile as Record<string, unknown>).serverId, 200) === input.targetServerId,
+      );
+      allowLoopback = target ? isLocalProfile(target) : false;
+    }
     const hosts: AppHostSyncEntry[] = [];
     for (const profile of parsed) {
       if (!profile || typeof profile !== "object") continue;
@@ -126,7 +153,7 @@ export function readMirrorPayload(input: ReadMirrorPayloadInput): AppHostMirrorP
       if (!serverId) continue;
       // Entries without a reproducible connection are still forwarded: the server ignores them
       // for remote inventory but uses the local one for its display name.
-      const connection = readConnection(record) ?? undefined;
+      const connection = readConnection(record, allowLoopback) ?? undefined;
       const label = readString(record.label, 200);
       hosts.push({ serverId, ...(label ? { label } : {}), ...(connection ? { connection } : {}) });
       if (hosts.length >= MAX_HOSTS) break;

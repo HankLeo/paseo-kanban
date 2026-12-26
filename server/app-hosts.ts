@@ -27,8 +27,12 @@ export interface AppHostSyncInputEntry {
   connection?: AppHostConnection;
 }
 
-const file = join(paseoHome(), "plugin-data", "paseo-kanban", "app-hosts.json");
-const localNameFile = join(paseoHome(), "plugin-data", "paseo-kanban", "local-host.json");
+function appHostsFile(): string {
+  return join(paseoHome(), "plugin-data", "paseo-kanban", "app-hosts.json");
+}
+function localHostNameFile(): string {
+  return join(paseoHome(), "plugin-data", "paseo-kanban", "local-host.json");
+}
 const MAX_HOSTS = 20;
 
 export function appHostConnectionString(connection: AppHostConnection, serverId: string): string {
@@ -85,10 +89,44 @@ export function toAppHostRecords(
   return records;
 }
 
+export function isLoopbackHost(host: string): boolean {
+  try {
+    const parsed = new URL(host.includes("://") ? host : `tcp://${host}`);
+    const hostname = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return (
+      hostname === "localhost" ||
+      hostname === "::1" ||
+      hostname.startsWith("127.") ||
+      hostname.startsWith("::ffff:7f")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function persistAppHosts(records: readonly AppHostRecord[]): boolean {
+  const file = appHostsFile();
+  const serialized = `${JSON.stringify(records, null, 2)}\n`;
+  let previous = "";
+  try {
+    previous = readFileSync(file, "utf8");
+  } catch {
+    // First sync.
+  }
+  if (previous === serialized) return false;
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const temp = `${file}.tmp`;
+  writeFileSync(temp, serialized, { mode: 0o600 });
+  renameSync(temp, file);
+  return true;
+}
+
 /**
  * One app instance only replaces the partition it owns, so several machines mirroring their own
  * registries into the same daemon coexist instead of clobbering each other. When two apps mirror
- * the same daemon, the current owner's record stays stable until that owner stops listing it.
+ * the same daemon, the current owner's record stays stable until that owner stops listing it —
+ * unless the stored record is a loopback address and the incoming one is routable, so a remote
+ * app's localhost entry can never permanently lock out a valid connection.
  * Pre-partition records (no appId) are kept until some app lists the same daemon and claims them,
  * so an app whose registry knows fewer hosts never wipes the mirror during migration.
  */
@@ -106,9 +144,16 @@ export function mergeAppHostRecords(
     previous.filter((record) => record.appId === appId).map((record) => [record.serverId, record] as const),
   );
   for (const record of incoming) {
-    // Another app's partition owns this daemon; only a pre-partition record yields to anyone.
+    // Another app's partition owns this daemon; yield for pre-partition records or when a
+    // routable connection supersedes a loopback address.
     const existing = byServerId.get(record.serverId);
-    if (existing && existing.appId !== "") continue;
+    if (
+      existing &&
+      existing.appId !== "" &&
+      !(isLoopbackHost(existing.host) && !isLoopbackHost(record.host))
+    ) {
+      continue;
+    }
     // Keep the stored timestamp while the connection is unchanged so idle syncs stay no-ops.
     const unchanged = ownPrevious.get(record.serverId);
     byServerId.set(
@@ -137,7 +182,7 @@ function dedupeNames(records: readonly AppHostRecord[], reservedNames: ReadonlyS
 
 export function readAppHosts(): AppHostRecord[] {
   try {
-    const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+    const value: unknown = JSON.parse(readFileSync(appHostsFile(), "utf8"));
     if (!Array.isArray(value)) return [];
     const records: AppHostRecord[] = [];
     for (const candidate of value) {
@@ -162,6 +207,7 @@ export function readAppHosts(): AppHostRecord[] {
 /** Persist the app-registry label of the local daemon so the board names it like any other host. */
 function writeLocalHostName(entries: readonly AppHostSyncInputEntry[], localServerId: string | undefined): boolean {
   if (!localServerId) return false;
+  const localNameFile = localHostNameFile();
   const local = entries.find((entry) => entry.serverId === localServerId);
   if (!local) {
     try {
@@ -190,7 +236,7 @@ function writeLocalHostName(entries: readonly AppHostSyncInputEntry[], localServ
 /** The app-registry label of the local daemon, null when no app has mirrored one yet. */
 export function readLocalHostName(): string | null {
   try {
-    const value: unknown = JSON.parse(readFileSync(localNameFile, "utf8"));
+    const value: unknown = JSON.parse(readFileSync(localHostNameFile(), "utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const record = value as { name?: unknown };
     return typeof record.name === "string" && record.name.length > 0 ? record.name : null;
@@ -216,19 +262,16 @@ export function writeAppHosts(
   const localNameChanged = writeLocalHostName(entries, options.localServerId);
   const incoming = toAppHostRecords(entries, options);
   const records = mergeAppHostRecords(readAppHosts(), incoming, appId, options.reservedNames ?? new Set());
-  const serialized = `${JSON.stringify(records, null, 2)}\n`;
-  let previous = "";
-  try {
-    previous = readFileSync(file, "utf8");
-  } catch {
-    // First sync.
-  }
-  if (previous === serialized) return { synced: records.length, changed: localNameChanged };
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const temp = `${file}.tmp`;
-  writeFileSync(temp, serialized, { mode: 0o600 });
-  renameSync(temp, file);
-  return { synced: records.length, changed: true };
+  const written = persistAppHosts(records);
+  return { synced: records.length, changed: written || localNameChanged };
+}
+
+/** Remove a mirrored record proven invalid (e.g. a remote loopback that resolves to this daemon). */
+export function pruneAppHost(serverId: string, host: string): boolean {
+  const previous = readAppHosts();
+  const next = previous.filter((record) => !(record.serverId === serverId && record.host === host));
+  if (next.length === previous.length) return false;
+  return persistAppHosts(next);
 }
 
 /** Look up one host by display name across the app-mirrored registry. */

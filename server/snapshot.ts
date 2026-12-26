@@ -4,6 +4,8 @@ import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import {
   createPaseoApi,
+  type HostDirectory,
+  type HostSummary,
   type PaseoAgent,
   type PaseoApi,
   type PaseoClient,
@@ -21,7 +23,7 @@ import {
   shouldUseTlsForDefaultHostedRelay,
 } from "@getpaseo/protocol/daemon-endpoints";
 import { KanbanHostSchema, type KanbanHost } from "../shared/contracts";
-import { findAppHost, readAppHosts, readLocalHostName } from "./app-hosts";
+import { findAppHost, pruneAppHost, readAppHosts, readLocalHostName } from "./app-hosts";
 import { readHosts, type KanbanHostConfig } from "./hosts";
 import { paseoHome } from "./paseo-home";
 
@@ -29,23 +31,30 @@ const TIMEOUT_MS = 8_000;
 const COLLECTION_TIMEOUT_MS = 12_000;
 const CACHE_MS = 30_000;
 const MAX_PAGES = 50;
-const HOST_CACHE_FILE = join(paseoHome(), "plugin-data", "paseo-kanban", "snapshot.json");
-/** Local display name: the app-registry label when mirrored, else the OS hostname. */
-function localHostName(): string {
-  return readLocalHostName() ?? hostname();
+const MAX_CONNECTED_HOSTS = 20;
+const MAX_HOST_ID_LENGTH = 80;
+function hostCacheFile(): string {
+  return join(paseoHome(), "plugin-data", "paseo-kanban", "snapshot.json");
+}
+/** Local display name: the app-registry label when mirrored, else the daemon's own label or OS hostname. */
+function localHostName(daemonLabel?: string | null): string {
+  return readLocalHostName() ?? (daemonLabel?.trim() || hostname());
 }
 
-let cachedServerId: string | null | undefined;
+let cachedServerId: { home: string; value: string | null } | null = null;
 /** The local daemon's own server id, used to drop mirrored connections that loop back to it. */
 function localServerId(): string | null {
-  if (cachedServerId !== undefined) return cachedServerId;
+  const home = paseoHome();
+  if (cachedServerId?.home === home) return cachedServerId.value;
+  let value: string | null = null;
   try {
-    const value = readFileSync(join(paseoHome(), "server-id"), "utf8").trim();
-    cachedServerId = value.length > 0 ? value : null;
+    const raw = readFileSync(join(home, "server-id"), "utf8").trim();
+    value = raw.length > 0 ? raw : null;
   } catch {
-    cachedServerId = null;
+    value = null;
   }
-  return cachedServerId;
+  cachedServerId = { home, value };
+  return value;
 }
 let generation = 0;
 let cached: { at: number; value: KanbanSnapshot } | null = null;
@@ -56,6 +65,16 @@ type KanbanSnapshot = { refreshedAt: string; hosts: KanbanHost[] };
 type ClientTarget = { config: PaseoClientConfig; serverId: string | null };
 type CachedHost = { fingerprint: string; host: KanbanHost };
 type KanbanRemoteClient = PaseoClient & Pick<DaemonClient, "getDaemonStatus">;
+type DirectRemoteConfig = KanbanHostConfig & {
+  source: "manual" | "app";
+  expectedServerId: string | null;
+};
+type ConnectedHostTarget = {
+  serverId: string;
+  name: string;
+  status: HostSummary["status"];
+  error: string | null;
+};
 
 /** Same wiring as createPaseoClient, but keeps the DaemonClient reachable for status lookups. */
 function createRemoteClient(config: PaseoClientConfig): KanbanRemoteClient {
@@ -72,7 +91,7 @@ function createRemoteClient(config: PaseoClientConfig): KanbanRemoteClient {
 
 function readHostCache(): Map<string, CachedHost> {
   try {
-    const value = JSON.parse(readFileSync(HOST_CACHE_FILE, "utf8")) as { version?: unknown; hosts?: unknown };
+    const value = JSON.parse(readFileSync(hostCacheFile(), "utf8")) as { version?: unknown; hosts?: unknown };
     if (value.version !== 1 || !value.hosts || typeof value.hosts !== "object" || Array.isArray(value.hosts)) return new Map();
     const entries: [string, CachedHost][] = [];
     for (const [id, candidate] of Object.entries(value.hosts)) {
@@ -97,10 +116,11 @@ function hostFingerprint(host?: string): string {
 
 function writeHostCache(): void {
   try {
-    mkdirSync(dirname(HOST_CACHE_FILE), { recursive: true, mode: 0o700 });
-    const temp = `${HOST_CACHE_FILE}.tmp`;
+    const file = hostCacheFile();
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    const temp = `${file}.tmp`;
     writeFileSync(temp, `${JSON.stringify({ version: 1, hosts: Object.fromEntries(lastSuccessful) })}\n`, { mode: 0o600 });
-    renameSync(temp, HOST_CACHE_FILE);
+    renameSync(temp, file);
   } catch {
     // A cache write must never take the live board down.
   }
@@ -219,15 +239,34 @@ export function withDeadline<T>(promise: Promise<T>, label: string, timeoutMs = 
   });
 }
 
-async function inspectLocal(paseo: PaseoApi): Promise<KanbanHost> {
+async function inspectLocal(paseo: PaseoApi, daemonLabel?: string | null): Promise<KanbanHost> {
   const fingerprint = hostFingerprint();
+  const name = localHostName(daemonLabel);
   try {
     const { agents, workspaces } = await withDeadline(inventory(paseo), "Local inventory");
-    const host = { id: "local", name: localHostName(), serverId: null, reachable: true, error: null, agents, workspaces };
+    const host = { id: "local", name, serverId: null, reachable: true, error: null, agents, workspaces };
     lastSuccessful.set(host.id, { fingerprint, host });
     return host;
   } catch (cause) {
-    return failedHost("local", localHostName(), cause, undefined, fingerprint);
+    return failedHost("local", name, cause, undefined, fingerprint);
+  }
+}
+
+async function readHostDirectory(paseo: PaseoApi): Promise<HostDirectory | null> {
+  if (!paseo.hosts || typeof paseo.hosts.list !== "function") return null;
+  try {
+    return await withDeadline(paseo.hosts.list(), "Connected hosts", TIMEOUT_MS);
+  } catch {
+    // Older daemons without connectedHosts or callers without daemon.read fall back to manual + mirrored hosts.
+    return null;
+  }
+}
+
+function tryTargetServerId(host: string): string | null {
+  try {
+    return clientTarget(host).serverId;
+  } catch {
+    return null;
   }
 }
 
@@ -256,33 +295,137 @@ async function remoteClient(config: KanbanHostConfig): Promise<{ client: KanbanR
   return entry;
 }
 
-async function apiForHost(paseo: PaseoApi, hostId: string): Promise<PaseoApi> {
-  if (hostId === "local") return paseo;
-  const manual = readHosts().find(({ name }) => name === hostId);
-  const appRecord = manual ? null : findAppHost(hostId);
-  const config: KanbanHostConfig | null = manual ?? (appRecord ? { name: appRecord.name, host: appRecord.host } : null);
-  if (!config) throw new Error(`Unknown kanban host '${hostId}'.`);
-  return (await remoteClient(config)).client;
+async function withRoutedHostClient<T>(
+  paseo: PaseoApi,
+  serverId: string,
+  label: string,
+  run: (client: PaseoApi) => Promise<T>,
+): Promise<T> {
+  let settled = false;
+  const active: { client: PaseoApi | null } = { client: null };
+  const task = (async () => {
+    const client = await paseo.hosts.client(serverId);
+    if (settled) {
+      void client.dispose().catch(() => {});
+      throw new Error(`${label} timed out.`);
+    }
+    active.client = client;
+    try {
+      return await run(client);
+    } finally {
+      active.client = null;
+      await client.dispose().catch(() => {});
+    }
+  })();
+  try {
+    const result = await withDeadline(task, label);
+    settled = true;
+    return result;
+  } catch (cause) {
+    settled = true;
+    if (active.client) {
+      const toDispose = active.client;
+      active.client = null;
+      void toDispose.dispose().catch(() => {});
+    }
+    throw cause;
+  }
 }
 
-/** Manual hosts win on name collisions; app-mirrored hosts fill the rest. */
-function allRemoteConfigs(): KanbanHostConfig[] {
-  const manual = readHosts();
-  const manualNames = new Set(manual.map(({ name }) => name));
-  const mirrored = readAppHosts()
-    .filter((record) => !manualNames.has(record.name))
-    .map((record) => ({ name: record.name, host: record.host }));
-  return [...manual, ...mirrored];
+async function withHostApi<T>(
+  paseo: PaseoApi,
+  hostId: string,
+  label: string,
+  run: (api: PaseoApi) => Promise<T>,
+): Promise<T> {
+  if (hostId === "local") return withDeadline(run(paseo), label);
+  const manual = readHosts().find(({ name }) => name === hostId);
+  if (manual) {
+    return withDeadline(
+      (async () => run((await remoteClient(manual)).client))(),
+      label,
+    );
+  }
+  const directory = await readHostDirectory(paseo);
+  const connected = directory?.hosts.find(
+    (entry) => entry.enabled && entry.serverId === hostId && entry.serverId !== directory.self.serverId,
+  );
+  if (connected?.serverId) {
+    return withRoutedHostClient(paseo, connected.serverId, label, run);
+  }
+  const appRecord = findAppHost(hostId);
+  if (!appRecord) throw new Error(`Unknown kanban host '${hostId}'.`);
+  return withDeadline(
+    (async () => run((await remoteClient({ name: appRecord.name, host: appRecord.host })).client))(),
+    label,
+  );
+}
+
+/**
+ * Plan remote host collection across three sources:
+ * 1. Manual hosts (hosts.json) — always win on name or serverId collision.
+ * 2. Daemon connected hosts (paseo.hosts) — authoritative daemon-managed links, deduplicated by serverId.
+ * 3. App-mirrored hosts (app-hosts.json) — fills daemons known only to a client app registry.
+ */
+function planRemotes(
+  directory: HostDirectory | null,
+  self: string | null,
+): { manual: DirectRemoteConfig[]; connected: ConnectedHostTarget[]; mirrored: DirectRemoteConfig[] } {
+  const manualConfigs = readHosts();
+  const manualNames = new Set(manualConfigs.map(({ name }) => name));
+  const manualKnownServerIds = new Set<string>();
+  const manual: DirectRemoteConfig[] = manualConfigs.map((config) => {
+    const knownServerId = clients.get(config.name)?.serverId ?? tryTargetServerId(config.host);
+    if (knownServerId) manualKnownServerIds.add(knownServerId);
+    return { ...config, source: "manual", expectedServerId: knownServerId };
+  });
+
+  const connectedByServerId = new Map<string, ConnectedHostTarget>();
+  for (const entry of directory?.hosts ?? []) {
+    if (!entry.enabled || !entry.serverId) continue;
+    const serverId = entry.serverId;
+    if (serverId === "local" || serverId.length > MAX_HOST_ID_LENGTH) continue;
+    if (self && serverId === self) continue;
+    if (manualNames.has(serverId) || manualKnownServerIds.has(serverId)) continue;
+    const existing = connectedByServerId.get(serverId);
+    if (existing && existing.status === "online") continue;
+    if (!existing && connectedByServerId.size >= MAX_CONNECTED_HOSTS) continue;
+    connectedByServerId.set(serverId, {
+      serverId,
+      name: entry.label?.trim() || serverId,
+      status: entry.status,
+      error: entry.error?.message ?? null,
+    });
+  }
+  const connected = [...connectedByServerId.values()];
+
+  const mirrored: DirectRemoteConfig[] = [];
+  for (const record of readAppHosts()) {
+    if (manualNames.has(record.name)) continue;
+    if (self && record.serverId === self) continue;
+    if (manualKnownServerIds.has(record.serverId)) continue;
+    if (connectedByServerId.has(record.serverId) || connectedByServerId.has(record.name)) continue;
+    mirrored.push({
+      name: record.name,
+      host: record.host,
+      source: "app",
+      expectedServerId: record.serverId,
+    });
+  }
+
+  return { manual, connected, mirrored };
 }
 
 export async function updateWorkspaceTitle(paseo: PaseoApi, hostId: string, workspaceId: string, title: string | null) {
-  const target = await apiForHost(paseo, hostId);
-  return withDeadline(target.workspaces.ref(workspaceId).setTitle(title), `${hostId} title update`);
+  return withHostApi(paseo, hostId, `${hostId} title update`, (target) =>
+    target.workspaces.ref(workspaceId).setTitle(title),
+  );
 }
 
 export async function archiveWorkspace(paseo: PaseoApi, hostId: string, workspaceId: string): Promise<{ archivedAt: string }> {
-  const target = await apiForHost(paseo, hostId);
-  const result = await withDeadline(target.workspaces.archive(workspaceId), `${hostId} archive`);
+  const result = await withHostApi(paseo, hostId, `${hostId} archive`, (target) =>
+    target.workspaces.archive(workspaceId),
+  );
   if (result.error || !result.archivedAt) throw new Error(result.error || "Workspace archive failed.");
   const cachedHost = lastSuccessful.get(hostId);
   if (cachedHost) {
@@ -295,8 +438,9 @@ export async function archiveWorkspace(paseo: PaseoApi, hostId: string, workspac
 }
 
 export async function archiveAgent(paseo: PaseoApi, hostId: string, agentId: string): Promise<{ archivedAt: string }> {
-  const target = await apiForHost(paseo, hostId);
-  const result = await withDeadline(target.agents.ref(agentId).archive(), `${hostId} agent archive`);
+  const result = await withHostApi(paseo, hostId, `${hostId} agent archive`, (target) =>
+    target.agents.ref(agentId).archive(),
+  );
   const cachedHost = lastSuccessful.get(hostId);
   if (cachedHost) {
     cachedHost.host.agents = cachedHost.host.agents.filter((agent) => agent.id !== agentId);
@@ -305,29 +449,65 @@ export async function archiveAgent(paseo: PaseoApi, hostId: string, agentId: str
   return result;
 }
 
-async function inspectRemote(config: KanbanHostConfig): Promise<KanbanHost | null> {
+async function inspectConnectedHost(paseo: PaseoApi, target: ConnectedHostTarget): Promise<KanbanHost> {
+  const fingerprint = hostFingerprint(`connected:${target.serverId}`);
+  if (target.status !== "online") {
+    const message = target.error || `Host is ${target.status}.`;
+    return failedHost(target.serverId, target.name, new Error(message), undefined, fingerprint, target.serverId);
+  }
+  try {
+    const { agents, workspaces } = await withRoutedHostClient(
+      paseo,
+      target.serverId,
+      `${target.name} inventory`,
+      inventory,
+    );
+    const host: KanbanHost = {
+      id: target.serverId,
+      name: target.name,
+      serverId: target.serverId,
+      reachable: true,
+      error: null,
+      agents,
+      workspaces,
+    };
+    lastSuccessful.set(host.id, { fingerprint, host });
+    return host;
+  } catch (cause) {
+    return failedHost(target.serverId, target.name, cause, undefined, fingerprint, target.serverId);
+  }
+}
+
+async function inspectRemote(config: DirectRemoteConfig, self: string | null): Promise<KanbanHost | null> {
   const fingerprint = hostFingerprint(config.host);
   try {
     const result = await withDeadline((async () => {
       const entry = await remoteClient(config);
+      if (self && entry.serverId === self) {
+        return { selfLoop: true as const, entry };
+      }
       const { agents, workspaces } = await inventory(entry.client);
-      return { entry, agents, workspaces };
+      return { selfLoop: false as const, entry, agents, workspaces };
     })(), `${config.name} inventory`);
-    const self = localServerId();
-    if (self && result.entry.serverId === self) {
+    if (result.selfLoop) {
       // The app registry mirrored a loopback endpoint (e.g. localhost:6767) that resolves to
       // this daemon: drop the duplicate instead of listing the local sessions twice.
       clients.delete(config.name);
       void result.entry.client.close();
       lastSuccessful.delete(config.name);
+      // Prune poisoned loopback mirror records whose expected serverId differs from self so
+      // we do not keep reconnecting to localhost on every refresh.
+      if (config.source === "app" && config.expectedServerId && config.expectedServerId !== self) {
+        pruneAppHost(config.expectedServerId, config.host);
+      }
       return null;
     }
-    const host = {
+    const host: KanbanHost = {
       id: config.name,
       name: config.name,
       // App-mirrored hosts carry the registry serverId even for direct TCP connections,
       // which enables native `paseo agent open --server` navigation for them.
-      serverId: result.entry.serverId ?? findAppHost(config.name)?.serverId ?? null,
+      serverId: result.entry.serverId ?? config.expectedServerId ?? null,
       reachable: true,
       error: null,
       agents: result.agents,
@@ -341,32 +521,44 @@ async function inspectRemote(config: KanbanHostConfig): Promise<KanbanHost | nul
       clients.delete(config.name);
       void entry.client.close();
     }
-    return failedHost(config.name, config.name, cause, config.host, fingerprint);
+    return failedHost(config.name, config.name, cause, config.host, fingerprint, config.expectedServerId);
   }
 }
 
-export function offlineHost(id: string, name: string, error: string, previous?: KanbanHost): KanbanHost {
+export function offlineHost(
+  id: string,
+  name: string,
+  error: string,
+  previous?: KanbanHost,
+  serverId: string | null = null,
+): KanbanHost {
   return previous
-    ? { ...previous, id, name, reachable: false, error }
-    : { id, name, serverId: null, reachable: false, error, agents: [], workspaces: [] };
+    ? { ...previous, id, name, serverId: previous.serverId ?? serverId, reachable: false, error }
+    : { id, name, serverId, reachable: false, error, agents: [], workspaces: [] };
 }
 
-function failedHost(id: string, name: string, cause: unknown, secret: string | undefined, fingerprint: string): KanbanHost {
+function failedHost(
+  id: string,
+  name: string,
+  cause: unknown,
+  secret: string | undefined,
+  fingerprint: string,
+  serverId: string | null = null,
+): KanbanHost {
   const message = cause instanceof Error ? cause.message : String(cause);
   const error = (secret ? message.replaceAll(secret, "<host>") : message).slice(0, 400);
   const cachedHost = lastSuccessful.get(id);
-  return offlineHost(id, name, error, cachedHost?.fingerprint === fingerprint ? cachedHost.host : undefined);
+  return offlineHost(id, name, error, cachedHost?.fingerprint === fingerprint ? cachedHost.host : undefined, serverId);
 }
 
-async function closeRemovedClients(remotes: KanbanHostConfig[]): Promise<void> {
-  const current = new Set(remotes.map(({ name }) => name));
+async function closeRemovedClients(directNames: ReadonlySet<string>, activeHostIds: ReadonlySet<string>): Promise<void> {
   await Promise.all([...clients.entries()].map(async ([name, entry]) => {
-    if (current.has(name)) return;
+    if (directNames.has(name)) return;
     clients.delete(name);
     await entry.client.close();
   }));
-  for (const name of lastSuccessful.keys()) {
-    if (name !== "local" && !current.has(name)) lastSuccessful.delete(name);
+  for (const id of lastSuccessful.keys()) {
+    if (id !== "local" && !activeHostIds.has(id)) lastSuccessful.delete(id);
   }
 }
 
@@ -381,12 +573,28 @@ export function getSnapshot(paseo: PaseoApi, refresh = false): Promise<KanbanSna
 
   const startedAtGeneration = generation;
   const promise = (async () => {
-    const remotes = allRemoteConfigs();
-    await closeRemovedClients(remotes);
-    // ponytail: bounded 21-host fanout; add a worker pool if larger fleets become real.
-    const hosts = (await Promise.all([inspectLocal(paseo), ...remotes.map(inspectRemote)])).filter(
-      (host): host is KanbanHost => host !== null,
-    );
+    const directory = await readHostDirectory(paseo);
+    const self = directory?.self.serverId ?? localServerId();
+    const { manual, connected, mirrored } = planRemotes(directory, self);
+    const directNames = new Set([...manual, ...mirrored].map(({ name }) => name));
+    const activeHostIds = new Set([...directNames, ...connected.map(({ serverId }) => serverId)]);
+    await closeRemovedClients(directNames, activeHostIds);
+    // ponytail: bounded remote fanout; add a worker pool if larger fleets become real.
+    const rawHosts = (
+      await Promise.all([
+        inspectLocal(paseo, directory?.self.label ?? null),
+        ...manual.map((config) => inspectRemote(config, self)),
+        ...connected.map((target) => inspectConnectedHost(paseo, target)),
+        ...mirrored.map((config) => inspectRemote(config, self)),
+      ])
+    ).filter((host): host is KanbanHost => host !== null);
+    const seenServerIds = new Set<string>(self ? [self] : []);
+    const hosts: KanbanHost[] = [];
+    for (const host of rawHosts) {
+      if (host.id !== "local" && host.serverId && seenServerIds.has(host.serverId)) continue;
+      if (host.serverId) seenServerIds.add(host.serverId);
+      hosts.push(host);
+    }
     writeHostCache();
     const value = { refreshedAt: new Date().toISOString(), hosts };
     if (generation === startedAtGeneration) cached = { at: Date.now(), value };

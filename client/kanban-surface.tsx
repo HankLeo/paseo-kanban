@@ -100,7 +100,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
       // the hosts this machine's app mirrored. Native apps and unreadable registries skip
       // the sync entirely so they can never wipe a desktop app's partition.
       try {
-        const mirror = readAppHostMirror();
+        const mirror = readAppHostMirror(host.id);
         if (mirror) {
           await syncHosts({ hosts: mirror.hosts, localServerId: host.id, appId: mirror.appId });
         }

@@ -14,9 +14,10 @@ declare const localStorage: {
   setItem(key: string, value: string): void;
 } | undefined;
 
-export function readAppHostMirror(): AppHostMirrorPayload | null {
+export function readAppHostMirror(targetServerId?: string): AppHostMirrorPayload | null {
   return readMirrorPayload({
     platform: Platform.OS,
+    targetServerId,
     // Access the global lazily inside the getter so a SecurityError thrown by its property
     // access is caught by readMirrorPayload's try/catch.
     getStorage: () => (typeof localStorage === "undefined" ? undefined : localStorage),

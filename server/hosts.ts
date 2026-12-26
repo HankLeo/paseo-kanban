@@ -4,9 +4,12 @@ import { paseoHome } from "./paseo-home";
 
 export type KanbanHostConfig = { name: string; host: string };
 
-const file = join(paseoHome(), "plugin-data", "paseo-kanban", "hosts.json");
+function hostsFile(): string {
+  return join(paseoHome(), "plugin-data", "paseo-kanban", "hosts.json");
+}
 
 export function readHosts(): KanbanHostConfig[] {
+  const file = hostsFile();
   try {
     const value: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -27,6 +30,7 @@ export function readHosts(): KanbanHostConfig[] {
 }
 
 function writeHosts(hosts: KanbanHostConfig[]): void {
+  const file = hostsFile();
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.tmp`;
   writeFileSync(temp, `${JSON.stringify(Object.fromEntries(hosts.map(({ name, host }) => [name, host])), null, 2)}\n`, {

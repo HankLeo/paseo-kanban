@@ -237,7 +237,7 @@ export function SessionCardView(props: SessionCardViewProps) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t("confirmArchiveSession")}
-                disabled={archiving}
+                accessibilityState={{ busy: archiving }}
                 onPress={(event) => {
                   event.stopPropagation?.();
                   archive();

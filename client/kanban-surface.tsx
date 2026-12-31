@@ -121,7 +121,8 @@ export function KanbanSurface({ theme, layout, navigation }: PluginScreenProps) 
     onSuccess: (_result, { hostId }) => refreshHost(hostId),
     onError: (cause) => {
       if (cause instanceof ArchiveBlockedError) {
-        const warnings = cause.warnings.map((warning) => warning.message).join("；");
+        const sep = locale.startsWith("zh") ? "；" : "; ";
+        const warnings = cause.warnings.map((warning) => warning.message).join(sep);
         toast.error(t("archiveWorkspaceError") + " " + (warnings || cause.message));
       } else {
         toast.error(cause instanceof Error ? cause.message : t("archiveWorkspaceError"));
@@ -264,12 +265,13 @@ export function KanbanSurface({ theme, layout, navigation }: PluginScreenProps) 
     [archiveWs],
   );
 
+  const nowMs = useMemo(() => (refreshedAt > 0 ? Date.now() : 0), [refreshedAt]);
   const viewProps = {
     entries,
     theme,
     scheme,
     compact,
-    nowMs: refreshedAt,
+    nowMs,
     hideSubagents,
     onOpenSession: openSession,
     onOpenWorkspace: openWorkspace,

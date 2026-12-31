@@ -129,6 +129,13 @@ export function isUnreadMarkActive(
 }
 
 const CHILD_ROLLUP_ACTIVITIES = new Set<AgentActivity>(["waiting", "failing", "working"]);
+const CHILD_ROLLUP_PRIORITY: Record<AgentActivity, number> = {
+  waiting: 0,
+  failing: 1,
+  working: 2,
+  unread: 3,
+  idle: 4,
+};
 
 function toSessionChild(agent: PaseoAgent, workspace: PaseoWorkspace | undefined): SessionChild {
   const title = agent.title?.trim() || providerLabel(agent.provider);
@@ -214,11 +221,11 @@ export function buildSessionCards(input: {
       const rank = AGENT_ACTIVITY_RANK[a.activity] - AGENT_ACTIVITY_RANK[b.activity];
       return rank !== 0 ? rank : b.lastActivityAtMs - a.lastActivityAtMs;
     });
-    // Roll up active child worker urgency (waiting > failing > working) so an idle parent
-    // waiting on background workers stays visible under the default non-idle board filter.
+    // Roll up active child worker urgency (waiting > failing > working > unread > idle) so a
+    // parent waiting on background workers sits in Working/Failed/Waiting instead of Finished.
     for (const child of children) {
       if (CHILD_ROLLUP_ACTIVITIES.has(child.activity)) {
-        if (AGENT_ACTIVITY_RANK[child.activity] < AGENT_ACTIVITY_RANK[activity]) {
+        if (CHILD_ROLLUP_PRIORITY[child.activity] < CHILD_ROLLUP_PRIORITY[activity]) {
           activity = child.activity;
         }
         if (child.lastActivityAtMs > lastActivityAtMs) {

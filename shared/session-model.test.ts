@@ -338,3 +338,33 @@ test("rolls up active child worker status and cross-worktree planSummary onto an
   assert.equal(visible[0].lastActivityAtMs, Date.parse("2026-12-31T00:06:00.000Z"));
   assert.deepEqual(visible[0].planSummary, summary);
 });
+
+test("active child workers promote an unread parent from Finished into Working or Failed", () => {
+  const workingCards = buildSessionCards({
+    workspaces: [workspace({ id: "ws-main" }), workspace({ id: "ws-wt" })],
+    agents: [
+      agent({ id: "parent", workspaceId: "ws-main", status: "idle", requiresAttention: true }),
+      agent({ id: "w1", workspaceId: "ws-wt", status: "running", labels: { "paseo.parent-agent-id": "parent" } }),
+    ],
+  });
+  assert.equal(filterSessionCards(workingCards, { hideSubagents: true })[0].activity, "working");
+
+  const failingCards = buildSessionCards({
+    workspaces: [workspace({ id: "ws-main" }), workspace({ id: "ws-wt" })],
+    agents: [
+      agent({ id: "parent", workspaceId: "ws-main", status: "idle", requiresAttention: true }),
+      agent({ id: "w1", workspaceId: "ws-wt", status: "running", labels: { "paseo.parent-agent-id": "parent" } }),
+      agent({ id: "w2", workspaceId: "ws-wt", status: "error", labels: { "paseo.parent-agent-id": "parent" } }),
+    ],
+  });
+  assert.equal(filterSessionCards(failingCards, { hideSubagents: true })[0].activity, "failing");
+
+  const waitingParent = buildSessionCards({
+    workspaces: [workspace({ id: "ws-main" }), workspace({ id: "ws-wt" })],
+    agents: [
+      agent({ id: "parent", workspaceId: "ws-main", status: "idle", pendingPermissions: [{ id: "p1" }] }),
+      agent({ id: "w1", workspaceId: "ws-wt", status: "running", labels: { "paseo.parent-agent-id": "parent" } }),
+    ],
+  });
+  assert.equal(filterSessionCards(waitingParent, { hideSubagents: true })[0].activity, "waiting");
+});

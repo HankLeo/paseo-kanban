@@ -26,6 +26,12 @@ export interface SessionChild {
   activity: AgentActivity;
   starting: boolean;
   lastActivityAtMs: number;
+  profileId: string | null;
+  provider: string;
+  model: string | null;
+  modelFamily: string | null;
+  createdAtMs: number;
+  pendingPermissionCount: number;
 }
 
 export interface SessionCard {
@@ -58,6 +64,49 @@ export interface SessionCard {
   children: readonly SessionChild[];
   /** ISO timestamp of an active plugin-owned unread mark, or null. */
   unreadMarkedAt: string | null;
+  planSummary: PlanSummary | null;
+}
+
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+export interface PlanSummary {
+  title: string;
+  total: number;
+  done: number;
+  ready: number;
+  running: number;
+  failed: number;
+  openBlocking: number;
+  updatedAt: string;
+}
+
+/** Metadata belongs to another plugin: reject malformed or inconsistent summaries. */
+export function parsePlanSummary(value: unknown): PlanSummary | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const data = value as Record<string, unknown>;
+  if (typeof data.title !== "string" || !data.title.trim()) return null;
+  if (typeof data.updatedAt !== "string" || !ISO_TIMESTAMP.test(data.updatedAt) || !Number.isFinite(Date.parse(data.updatedAt))) return null;
+  const counts = ["total", "done", "ready", "running", "failed", "openBlocking"] as const;
+  for (const key of counts) {
+    if (!Number.isSafeInteger(data[key]) || (data[key] as number) < 0) return null;
+  }
+  const { total, done, ready, running, failed, openBlocking } = data as unknown as PlanSummary;
+  if (done + ready + running + failed > total) return null;
+  return { title: data.title.trim(), total, done, ready, running, failed, openBlocking, updatedAt: data.updatedAt };
+}
+
+export function modelFamily(model: string | null | undefined, provider: string): string | null {
+  const name = (model || "").toLowerCase();
+  if (/deepseek/.test(name)) return "DeepSeek";
+  if (/glm/.test(name)) return "GLM";
+  if (/kimi/.test(name)) return "Kimi";
+  if (/gemini/.test(name)) return "Gemini";
+  if (/claude|sonnet|opus|haiku/.test(name)) return "Claude";
+  if (/gpt|codex|(?:^|[/])o[1-9](?:-|$)/.test(name)) return "GPT";
+  if (provider === "claude") return "Claude";
+  if (provider === "codex") return "GPT";
+  if (provider === "gemini") return "Gemini";
+  return model || null;
 }
 
 export interface HostCards<Host = unknown> {
@@ -73,7 +122,7 @@ export function isUnreadMarkActive(
   markedAt: string | undefined,
   agentActivityAtMs: number,
 ): boolean {
-  if (!markedAt) return false;
+  if (!markedAt || !ISO_TIMESTAMP.test(markedAt)) return false;
   const marked = parseTime(markedAt);
   return marked > 0 && marked >= agentActivityAtMs;
 }
@@ -86,6 +135,12 @@ function toSessionChild(agent: PaseoAgent): SessionChild {
     shortName: shortenName(title),
     activity: deriveAgentActivity(agent),
     starting: agent.status === "initializing",
+    profileId: agent.labels?.["profile-dispatch.profile"]?.trim() || null,
+    provider: agent.provider,
+    model: agent.model ?? null,
+    modelFamily: modelFamily(agent.model, agent.provider),
+    createdAtMs: parseTime(agent.createdAt),
+    pendingPermissionCount: agent.pendingPermissions?.length ?? 0,
     lastActivityAtMs: Math.max(parseTime(agent.updatedAt), parseTime(agent.attentionTimestamp)),
   };
 }
@@ -100,8 +155,7 @@ function compareCards(a: SessionCard, b: SessionCard): number {
 export function buildSessionCards(input: {
   workspaces: Iterable<PaseoWorkspace>;
   agents: Iterable<PaseoAgent>;
-  /** Agent unread marks: agentId → ISO timestamp. */
-  unreadMarks: Readonly<Record<string, string>>;
+  serverId?: string;
 }): SessionCard[] {
   const workspacesById = new Map<string, PaseoWorkspace>();
   for (const workspace of input.workspaces) {
@@ -118,9 +172,10 @@ export function buildSessionCards(input: {
 
   const childrenByParent = new Map<string, SessionChild[]>();
   for (const agent of agentsById.values()) {
-    if (isWorkspaceRootAgent(agent, agentsById)) continue;
     const parentId = getParentAgentId(agent);
-    if (!parentId) continue;
+    const parentServerId = getParentServerId(agent);
+    if (parentServerId && input.serverId && parentServerId !== input.serverId) continue;
+    if (!parentId || !agentsById.has(parentId) || parentId === agent.id) continue;
     const list = childrenByParent.get(parentId) ?? [];
     list.push(toSessionChild(agent));
     childrenByParent.set(parentId, list);
@@ -128,15 +183,20 @@ export function buildSessionCards(input: {
 
   const cards: SessionCard[] = [];
   for (const agent of agentsById.values()) {
-    if (!isWorkspaceRootAgent(agent, agentsById)) continue;
+    const parentHost = getParentServerId(agent);
+    const remoteParent = Boolean(parentHost && input.serverId && parentHost !== input.serverId);
+    if (!remoteParent && !isWorkspaceRootAgent(agent, agentsById)) continue;
     const workspace = workspacesById.get(agent.workspaceId as string);
     if (!workspace) continue;
     const lastActivityAtMs = Math.max(
       parseTime(agent.updatedAt),
       parseTime(agent.attentionTimestamp),
     );
-    const mark = input.unreadMarks[agent.id];
-    const marked = isUnreadMarkActive(mark, lastActivityAtMs);
+    const metadataMark = agent.metadata?.["paseoKanban.unreadAt"];
+    const mark = typeof metadataMark === "string" ? metadataMark : undefined;
+    // Metadata writes advance updatedAt themselves. Only semantic attention
+    // activity can supersede a mark; otherwise a successful write erases itself.
+    const marked = isUnreadMarkActive(mark, parseTime(agent.attentionTimestamp));
     const parentAgentId = getParentAgentId(agent);
     const parentServerId = getParentServerId(agent);
     let activity = deriveAgentActivity(agent);
@@ -163,8 +223,8 @@ export function buildSessionCards(input: {
       lastActivityAtMs,
       workspaceId: workspace.id,
       workspaceName: workspaceDisplayName(workspace, [title]),
-      projectId: workspace.projectId,
-      projectName: workspace.projectDisplayName,
+      projectId: workspace.projectId ?? workspace.id,
+      projectName: workspace.projectDisplayName ?? workspace.name,
       branch: normalizeBranch(workspace.gitRuntime?.currentBranch),
       pullRequest: toDashPullRequest(workspace),
       workspaceLabels: workspace.labels ?? [],
@@ -173,13 +233,14 @@ export function buildSessionCards(input: {
       hasParent: parentAgentId !== null,
       children,
       unreadMarkedAt,
+      planSummary: parsePlanSummary(workspace.metadata?.["profileDispatch.planSummary"]),
     });
   }
   return cards.sort(compareCards);
 }
 
 export interface SessionCardFilterOptions {
-  /** Hide subagent sessions: drop standalone subagent cards and clear nested children lists. */
+  /** Hide standalone subagent cards; keep topology data on their parents. */
   hideSubagents?: boolean;
 }
 
@@ -196,7 +257,7 @@ export function filterSessionCards(
   const visible: SessionCard[] = [];
   for (const card of cards) {
     if (card.hasParent) continue;
-    visible.push(card.children.length > 0 ? { ...card, children: [] } : card);
+    visible.push(card);
   }
   return visible;
 }

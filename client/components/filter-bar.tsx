@@ -1,8 +1,8 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useMemo } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { KanbanHost } from "../../shared/contracts";
 import { agentActivityColor, type ColorScheme } from "../../shared/colors";
 import {
@@ -24,7 +24,6 @@ export interface FilterBarProps {
   scheme: ColorScheme;
   compact: boolean;
   hosts: readonly KanbanHost[];
-  savedHosts: readonly { name: string }[];
   hostFilter: string;
   onHostFilter(id: string): void;
   providers: readonly ProviderOption[];
@@ -34,27 +33,13 @@ export interface FilterBarProps {
   onToggleActivity(activity: AgentActivity): void;
   hideSubagents: boolean;
   onToggleHideSubagents(): void;
-  onAddHost(name: string, host: string): void;
-  addPending: boolean;
-  addError: string | null;
-  onRemoveHost(name: string): void;
-  removePending: boolean;
+
 }
 
 export function FilterBar(props: FilterBarProps) {
   const { theme, scheme, compact } = props;
   const { t } = useTranslation(messages);
   const styles = useMemo(() => createStyles(theme, compact), [theme, compact]);
-  const [showConfig, setShowConfig] = useState(false);
-  const [name, setName] = useState("");
-  const [host, setHost] = useState("");
-
-  const submit = () => {
-    props.onAddHost(name.trim(), host.trim());
-    setName("");
-    setHost("");
-  };
-
   return (
     <View style={styles.bar}>
       <View style={styles.row}>
@@ -109,16 +94,6 @@ export function FilterBar(props: FilterBarProps) {
             );
           })}
         </ScrollView>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={showConfig ? t("closeAddHostForm") : t("addHost")}
-          accessibilityState={{ expanded: showConfig }}
-          onPress={() => setShowConfig((value) => !value)}
-          style={({ pressed }) => [styles.addButton, pressed ? styles.pressed : null]}
-        >
-          <Icon name={showConfig ? "X" : "Plus"} size={14} color={theme.colors.accentForeground} />
-          <Text style={styles.addButtonText}>{showConfig ? t("close") : t("addHost")}</Text>
-        </Pressable>
       </View>
 
       <ScrollView
@@ -175,58 +150,6 @@ export function FilterBar(props: FilterBarProps) {
         </Pressable>
       </ScrollView>
 
-      {showConfig ? (
-        <View style={styles.configBody}>
-          <Text style={styles.sectionTitle}>{t("addRemoteHost")}</Text>
-          <Text style={styles.configHint}>{t("addHostHint")}</Text>
-          {props.savedHosts.map((entry) => (
-            <View key={entry.name} style={styles.configRow}>
-              <Text style={styles.hostName}>{entry.name}</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("removeHost", { name: entry.name })}
-                disabled={props.removePending}
-                onPress={() => props.onRemoveHost(entry.name)}
-                style={styles.removeButton}
-              >
-                <Icon name="Trash2" size={14} color={theme.colors.statusDanger} />
-              </Pressable>
-            </View>
-          ))}
-          <TextInput
-            accessibilityLabel={t("remoteHostNameLabel")}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder={t("hostNamePlaceholder")}
-            placeholderTextColor={theme.colors.foregroundMuted}
-            value={name}
-            onChangeText={setName}
-            style={styles.input}
-          />
-          <TextInput
-            accessibilityLabel={t("remoteHostAddressLabel")}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder={t("hostAddressPlaceholder")}
-            placeholderTextColor={theme.colors.foregroundMuted}
-            secureTextEntry
-            value={host}
-            onChangeText={setHost}
-            style={styles.input}
-          />
-          {props.addError ? <Text style={styles.error}>{props.addError}</Text> : null}
-          <Pressable
-            accessibilityRole="button"
-            disabled={!name.trim() || !host.trim() || props.addPending}
-            onPress={submit}
-            style={({ pressed }) => [styles.submitButton, pressed ? styles.pressed : null]}
-          >
-            <Text style={styles.submitButtonText}>
-              {props.addPending ? t("adding") : t("addHost")}
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -268,46 +191,5 @@ function createStyles(theme: PluginTheme, compact: boolean) {
       borderRadius: 14,
     },
     activityChipText: { color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "600" },
-    addButton: {
-      minHeight: compact ? 44 : 30,
-      marginRight: gutter,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 10,
-      borderRadius: 15,
-      backgroundColor: theme.colors.accent,
-    },
-    addButtonText: { color: theme.colors.accentForeground, fontSize: 12, fontWeight: "700" },
-    configBody: {
-      padding: 12,
-      gap: 8,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.border,
-      backgroundColor: theme.colors.surface1,
-    },
-    configHint: { color: theme.colors.foregroundMuted, fontSize: 12 },
-    sectionTitle: { color: theme.colors.foreground, fontSize: 14, fontWeight: "700" },
-    configRow: { flexDirection: "row", alignItems: "center", minHeight: 36 },
-    hostName: { color: theme.colors.foreground, fontSize: 14, fontWeight: "700", flex: 1 },
-    removeButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-    input: {
-      minHeight: 44,
-      color: theme.colors.foreground,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      borderRadius: 8,
-      paddingHorizontal: 10,
-    },
-    submitButton: {
-      minHeight: 44,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: 8,
-      backgroundColor: theme.colors.accent,
-    },
-    submitButtonText: { color: theme.colors.accentForeground, fontWeight: "700" },
-    error: { color: theme.colors.statusDanger, fontSize: 12 },
-    pressed: { opacity: 0.82 },
   });
 }

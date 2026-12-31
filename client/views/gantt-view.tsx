@@ -14,7 +14,7 @@ import {
   type GanttWindowId,
   type HostCards,
 } from "../../shared/session-model";
-import type { SessionCardActions } from "../components/session-card";
+import { PlanBadge, type SessionCardActions } from "../components/session-card";
 import { ACTIVITY_MESSAGE_KEYS } from "../i18n";
 import { messages } from "../messages";
 
@@ -139,6 +139,7 @@ function Section({
   return (
     <View style={styles.section}>
       <View style={styles.sectionHeader}>
+        <PlanBadge summary={section.bars[0]?.card.planSummary ?? null} theme={theme} />
         <Text style={styles.sectionTitle} numberOfLines={1}>
           {section.title}
         </Text>

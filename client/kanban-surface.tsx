@@ -1,23 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { type PluginScreenProps, useRpc, useSettings, useTranslation } from "@getpaseo/plugin/client";
+import { type PluginScreenProps, useHosts, useSettings, useTranslation } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import {
-  addKanbanHost,
-  archiveKanbanAgent,
-  archiveKanbanWorkspace,
-  clearAgentUnread,
-  getSnapshot,
-  listKanbanHosts,
-  markAgentUnread,
-  openKanbanAgent,
-  removeKanbanHost,
-  setKanbanWorkspaceTitle,
-  syncAppHosts,
-  type KanbanHost,
-} from "../shared/contracts";
+import type { KanbanHost } from "../shared/contracts";
+import { collectPendingPermissions, permissionResponse, type PendingPermission } from "../shared/permissions";
 import { themeScheme } from "../shared/colors";
 import { DEFAULT_ACTIVITY_FILTERS, type AgentActivity } from "../shared/model";
 import { boardPreferences } from "../shared/preferences";
@@ -36,13 +24,13 @@ import {
   LANE_DIMENSION_MESSAGE_KEYS,
 } from "./i18n";
 import { messages } from "./messages";
-import { readAppHostMirror } from "./web";
+import { archiveAgent, archiveWorkspace, emptyHost, fetchHost, renameWorkspace, respondToPermission, setAgentUnread } from "./multi-host";
+import { AskBar } from "./components/ask-bar";
 import { GanttView } from "./views/gantt-view";
 import { ListView } from "./views/list-view";
 import { SwimlaneView } from "./views/swimlane-view";
 
 const SNAPSHOT_KEY = ["paseo-kanban", "snapshot"] as const;
-const HOSTS_KEY = ["paseo-kanban", "hosts"] as const;
 
 const VIEW_OPTIONS = [
   { id: "swimlane", labelKey: "viewSwimlane", icon: "Columns3" },
@@ -52,20 +40,10 @@ const VIEW_OPTIONS = [
 
 type ViewId = (typeof VIEW_OPTIONS)[number]["id"];
 
-export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenProps) {
+export function KanbanSurface({ theme, layout, navigation }: PluginScreenProps) {
   const [width, setWidth] = useState(0);
   const compact = layout.compact || (width > 0 && width < 640);
-  const fetchSnapshot = useRpc(getSnapshot);
-  const fetchHosts = useRpc(listKanbanHosts);
-  const addHost = useRpc(addKanbanHost);
-  const removeHost = useRpc(removeKanbanHost);
-  const archiveWorkspace = useRpc(archiveKanbanWorkspace);
-  const renameWorkspace = useRpc(setKanbanWorkspaceTitle);
-  const archiveAgent = useRpc(archiveKanbanAgent);
-  const markUnread = useRpc(markAgentUnread);
-  const clearUnread = useRpc(clearAgentUnread);
-  const openRemoteAgent = useRpc(openKanbanAgent);
-  const syncHosts = useRpc(syncAppHosts);
+  const configuredHosts = useHosts();
   const queryClient = useQueryClient();
   const toast = useToast();
   const { t, locale } = useTranslation(messages);
@@ -91,87 +69,82 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
   );
   const [hideSubagents, setHideSubagents] = useState(true);
 
-  const snapshot = useQuery({
-    queryKey: SNAPSHOT_KEY,
-    queryFn: async () => {
-      // Mirror the app's own host registry first so daemons added in Paseo appear
-      // on the board on the next refresh without any plugin-side setup. The app instance
-      // id partitions the mirror: another machine's app syncing into this daemon keeps
-      // the hosts this machine's app mirrored. Native apps and unreadable registries skip
-      // the sync entirely so they can never wipe a desktop app's partition.
-      try {
-        const mirror = readAppHostMirror(host.id);
-        if (mirror) {
-          await syncHosts({ hosts: mirror.hosts, localServerId: host.id, appId: mirror.appId });
-        }
-      } catch {
-        // Host mirroring is best-effort; a failure never blocks the board snapshot.
-      }
-      return fetchSnapshot({ refresh: true });
-    },
-    staleTime: 30_000,
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
+  const hostQueries = useQueries({
+    queries: configuredHosts.map((host) => ({
+      queryKey: [...SNAPSHOT_KEY, host.serverId, host.label, host.status],
+      queryFn: () => fetchHost(host),
+      staleTime: 30_000,
+      refetchInterval: host.status === "online" ? 30_000 : (false as const),
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: false,
+    })),
   });
-  const hosts = useQuery({ queryKey: HOSTS_KEY, queryFn: () => fetchHosts({}) });
-
   const invalidateBoard = useCallback(
     () => queryClient.invalidateQueries({ queryKey: SNAPSHOT_KEY }),
     [queryClient],
   );
+  const refreshHost = (serverId: string) =>
+    queryClient.invalidateQueries({ queryKey: [...SNAPSHOT_KEY, serverId] });
 
-  const add = useMutation({
-    mutationFn: ({ name, host }: { name: string; host: string }) => addHost({ name, host }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: HOSTS_KEY }),
-        invalidateBoard(),
-      ]);
-    },
-  });
-  const remove = useMutation({
-    mutationFn: ({ name }: { name: string }) => removeHost({ name }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: HOSTS_KEY }),
-        invalidateBoard(),
-      ]);
-    },
-  });
   const archiveSession = useMutation({
-    mutationFn: archiveAgent,
+    mutationFn: ({ hostId, agentId }: { hostId: string; agentId: string }) => archiveAgent(hostId, agentId),
     onSuccess: invalidateBoard,
     onError: (cause) =>
       toast.error(cause instanceof Error ? cause.message : t("archiveSessionError")),
   });
   const toggleUnread = useMutation({
-    mutationFn: async ({ agentId, marked }: { agentId: string; marked: boolean }) => {
-      if (marked) await clearUnread({ agentId });
-      else await markUnread({ agentId });
-    },
+    mutationFn: ({ hostId, agentId, marked }: { hostId: string; agentId: string; marked: boolean }) =>
+      setAgentUnread(hostId, agentId, marked ? null : new Date().toISOString()),
     onSuccess: invalidateBoard,
     onError: (cause) =>
-      toast.error(cause instanceof Error ? cause.message : t("toggleUnreadError")),
+      toast.error(t("toggleUnreadError") + (cause instanceof Error ? " " + cause.message : "")),
   });
   const rename = useMutation({
-    mutationFn: renameWorkspace,
+    mutationFn: ({ hostId, workspaceId, title }: { hostId: string; workspaceId: string; title: string | null }) => renameWorkspace(hostId, workspaceId, title),
     onSuccess: invalidateBoard,
     onError: (cause) =>
       toast.error(cause instanceof Error ? cause.message : t("renameWorkspaceError")),
   });
   const archiveWs = useMutation({
-    mutationFn: archiveWorkspace,
+    mutationFn: ({ hostId, workspaceId }: { hostId: string; workspaceId: string }) => archiveWorkspace(hostId, workspaceId),
     onSuccess: invalidateBoard,
     onError: (cause) =>
-      toast.error(cause instanceof Error ? cause.message : t("archiveWorkspaceError")),
+      toast.error(cause instanceof Error && cause.message !== "Workspace archive was blocked" ? cause.message : t("archiveWorkspaceError")),
   });
-  const openRemote = useMutation({
-    mutationFn: (input: { serverId: string; agentId: string }) => openRemoteAgent(input),
-  });
-
-  const allHosts = snapshot.data?.hosts ?? [];
-  const marks = useMemo(() => snapshot.data?.marks ?? {}, [snapshot.data]);
+  const allHosts = configuredHosts.map((host, index) =>
+    host.status === "online"
+      ? hostQueries[index]?.data ?? { ...emptyHost(host), reachable: true }
+      : emptyHost(host),
+  );
+  const isPending = hostQueries.some((query) => query.isPending);
+  const isFetching = hostQueries.some((query) => query.isFetching);
+  const refreshedAt = Math.max(0, ...hostQueries.map((query) => query.dataUpdatedAt));
+  const pendingPermissions = collectPendingPermissions(allHosts);
+  const answerPermission = async (item: PendingPermission, behavior: "allow" | "deny") => {
+    const response = permissionResponse(item.request, behavior);
+    if (!response) return;
+    try {
+      await respondToPermission(item.hostId, item.agentId, item.request.id, response);
+      toast.show(t("permissionResponded"));
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : "";
+      toast.error(t(/already|not found|resolved|no pending|unknown.*request/i.test(detail) ? "permissionAlreadyHandled" : "permissionResponseError") + (detail ? " " + detail : ""));
+    } finally {
+      await refreshHost(item.hostId);
+    }
+  };
+  const openAgent = (serverId: string, agentId: string) => {
+    try {
+      if (!navigation?.openAgent) throw new Error(t("openAgentError"));
+      navigation.openAgent({ serverId, agentId });
+      const target = allHosts.find((entry) => entry.serverId === serverId)?.agents.find(({ id }) => id === agentId);
+      if (typeof target?.metadata?.["paseoKanban.unreadAt"] === "string") {
+        toggleUnread.mutate({ hostId: serverId, agentId, marked: true });
+      }
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : t("openAgentError"));
+    }
+  };
   const activeFilter =
     hostFilter === "all" || allHosts.some(({ id }) => id === hostFilter) ? hostFilter : "all";
   const visibleHosts = activeFilter === "all" ? allHosts : allHosts.filter(({ id }) => id === activeFilter);
@@ -182,14 +155,14 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
         host,
         cards: filterSessionCards(
           buildSessionCards({
+            serverId: host.serverId,
             workspaces: host.workspaces,
             agents: host.agents,
-            unreadMarks: marks,
           }),
           { hideSubagents },
         ),
       })),
-    [visibleHosts, marks, hideSubagents],
+    [visibleHosts, hideSubagents],
   );
   const providers = useMemo(() => {
     const labels = new Map<string, string>();
@@ -229,53 +202,17 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
     [entries, visibleHosts.length],
   );
 
-  const openSession = useCallback(
-    async (host: KanbanHost, card: SessionCard, agentId?: string) => {
-      const targetAgentId = agentId ?? card.id;
-      const isLocalHost = host.id === "local";
-      const serverId = isLocalHost ? null : host.serverId;
-      if (!isLocalHost && !serverId) {
-        toast.error(t("relayPairingRequired"));
-        return;
-      }
-      const clearUnreadMark = () => {
-        if (card.unreadMarkedAt && !agentId) {
-          toggleUnread.mutate({ agentId: card.id, marked: true });
-        }
-      };
-
-      // Prefer in-app navigation, which supports cross-host targets on mobile and desktop.
-      if (navigation) {
-        try {
-          navigation.openAgent({
-            agentId: targetAgentId,
-            ...(serverId ? { serverId } : {}),
-          });
-          clearUnreadMark();
-        } catch (cause) {
-          toast.error(cause instanceof Error ? cause.message : t("openAgentError"));
-        }
-        return;
-      }
-      if (isLocalHost || !serverId) return;
-      // Older hosts without client navigation fall back to opening the desktop app on the daemon.
-      try {
-        await openRemote.mutateAsync({ serverId, agentId: targetAgentId });
-        clearUnreadMark();
-      } catch (cause) {
-        toast.error(cause instanceof Error ? cause.message : t("openAgentError"));
-      }
-    },
-    [navigation, openRemote, t, toast, toggleUnread],
-  );
+  const openSession = (host: KanbanHost, card: SessionCard, agentId?: string) =>
+    openAgent(host.serverId, agentId ?? card.id);
 
   const openWorkspace = useCallback(
     (host: KanbanHost, workspaceId: string) => {
-      if (host.id === "local" && navigation) {
-        navigation.openWorkspace({ workspaceId });
-        return;
+      try {
+        if (!navigation?.openWorkspace) throw new Error(t("openWorkspaceError"));
+        navigation.openWorkspace({ workspaceId, serverId: host.serverId });
+      } catch (cause) {
+        toast.error(cause instanceof Error ? cause.message : t("openWorkspaceError"));
       }
-      toast.error(t("workspaceNavigationLocalOnly"));
     },
     [navigation, t, toast],
   );
@@ -287,8 +224,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
   );
   const toggleUnreadCard = useCallback(
     (host: KanbanHost, card: SessionCard) => {
-      void host;
-      toggleUnread.mutate({ agentId: card.id, marked: Boolean(card.unreadMarkedAt) });
+      toggleUnread.mutate({ hostId: host.serverId, agentId: card.id, marked: Boolean(card.unreadMarkedAt) });
     },
     [toggleUnread],
   );
@@ -309,6 +245,7 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
     scheme,
     compact,
     nowMs: Date.now(),
+    hideSubagents,
     onOpenSession: openSession,
     onOpenWorkspace: openWorkspace,
     onArchiveSession: archiveSessionCard,
@@ -330,12 +267,12 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
 
   return (
     <View style={styles.screen} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <AskBar items={pendingPermissions} theme={theme} compact={compact} onRespond={answerPermission} onOpen={openAgent} />
       <FilterBar
         theme={theme}
         scheme={scheme}
         compact={compact}
         hosts={allHosts}
-        savedHosts={hosts.data?.hosts ?? []}
         hostFilter={activeFilter}
         onHostFilter={setHostFilter}
         providers={providers}
@@ -352,11 +289,6 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
         }
         hideSubagents={hideSubagents}
         onToggleHideSubagents={() => setHideSubagents((value) => !value)}
-        onAddHost={(name, host) => add.mutate({ name, host })}
-        addPending={add.isPending}
-        addError={add.error ? add.error.message : null}
-        onRemoveHost={(name) => remove.mutate({ name })}
-        removePending={remove.isPending}
       />
 
       <View style={styles.toolbar}>
@@ -431,8 +363,8 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
 
         <View style={styles.toolbarEnd}>
           <Text style={styles.summary} numberOfLines={1}>
-            {snapshot.data
-              ? `${new Date(snapshot.data.refreshedAt).toLocaleTimeString(locale)} · `
+            {refreshedAt
+              ? `${new Date(refreshedAt).toLocaleTimeString(locale)} · `
               : ""}
             {t("summary", {
               hosts: t("hostCount", { count: totals.hosts }),
@@ -442,11 +374,11 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("refreshBoard")}
-            disabled={snapshot.isFetching}
-            onPress={() => void snapshot.refetch()}
+            disabled={isFetching}
+            onPress={() => void invalidateBoard()}
             style={styles.iconButton}
           >
-            {snapshot.isFetching ? (
+            {isFetching ? (
               <ActivityIndicator size="small" color={theme.colors.accent} />
             ) : (
               <Icon name="RefreshCw" size={15} color={theme.colors.foregroundMuted} />
@@ -456,19 +388,18 @@ export function KanbanSurface({ theme, layout, navigation, host }: PluginScreenP
       </View>
 
       <View style={styles.content}>
-        {snapshot.isPending ? <ActivityIndicator color={theme.colors.accent} /> : null}
-        {snapshot.error ? <Text style={styles.error}>{snapshot.error.message}</Text> : null}
+        {isPending ? <ActivityIndicator color={theme.colors.accent} /> : null}
         {visibleHosts
           .filter(({ reachable }) => !reachable)
           .map((entry) => (
             <View key={entry.id} style={styles.hostError}>
               <Icon name="ServerOff" size={15} color={theme.colors.statusDanger} />
               <Text style={styles.hostErrorText}>
-                {entry.name}: {entry.error ?? t("hostUnreachable")}
+                {entry.name}: {entry.error === "Host request timed out" ? t("hostTimeout") : entry.error === "Invalid host pagination cursor" ? t("hostPaginationError") : entry.error ?? t("hostUnreachable")}
               </Text>
             </View>
           ))}
-        {!snapshot.isPending && totals.sessions === 0 && visibleHosts.every(({ reachable }) => reachable) ? (
+        {!isPending && totals.sessions === 0 && visibleHosts.every(({ reachable }) => reachable) ? (
           <Text style={styles.muted}>{t("noActiveSessions")}</Text>
         ) : null}
         {view === "gantt" || (view === "swimlane" && !compact) ? board : (
@@ -543,7 +474,6 @@ function createStyles(theme: PluginTheme, compact: boolean) {
       borderRadius: 8,
     },
     hostErrorText: { color: theme.colors.statusDanger, fontSize: 12, flex: 1 },
-    error: { color: theme.colors.statusDanger, fontSize: 12, padding: gutter },
     muted: { color: theme.colors.foregroundMuted, fontSize: 12, padding: gutter },
   });
 }

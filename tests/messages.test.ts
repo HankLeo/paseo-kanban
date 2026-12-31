@@ -12,7 +12,9 @@ const SINGULAR_ZH_CASES = [
   ["timeMinutes", "1分钟"],
   ["timeHours", "1小时"],
   ["timeDays", "1天"],
-  ["moreSubagents", "还有 1 个子会话"],
+  ["workerWorking", "1 运行中"],
+  ["planBlocking", "1 阻塞"],
+  ["workerPermissions", "1 待批"],
 ] as const;
 
 function flatten(resource: Record<string, unknown>, prefix = ""): Map<string, string> {
@@ -82,8 +84,8 @@ test("messages resolve in English and Simplified Chinese", () => {
   assert.equal(runtime.t(messages, "hostCount", { count: 1 }), "1 host");
   assert.equal(runtime.t(messages, "hostCount", { count: 2 }), "2 hosts");
   assert.equal(runtime.t(messages, "timeMinutes", { count: 5 }), "5m");
-  assert.equal(runtime.t(messages, "moreSubagents", { count: 1 }), "+1 more subagent");
-  assert.equal(runtime.t(messages, "hideSubagents"), "Hide sub-sessions");
+  assert.equal(runtime.t(messages, "workerWorking", { count: 1 }), "1 running");
+  assert.equal(runtime.t(messages, "hideSubagents"), "Hide sub-sessions (keep worker topology)");
   assert.equal(runtime.t(messages, "subagentBadge"), "Subagent");
   assert.equal(
     runtime.t(messages, "summary", {
@@ -99,7 +101,7 @@ test("messages resolve in English and Simplified Chinese", () => {
   assert.equal(runtime.t(messages, "hostCount", { count: 2 }), "2 台主机");
   assert.equal(runtime.t(messages, "sessionCount", { count: 37 }), "37 个会话");
   assert.equal(runtime.t(messages, "timeMinutes", { count: 5 }), "5分钟");
-  assert.equal(runtime.t(messages, "moreSubagents", { count: 2 }), "还有 2 个子会话");
+  assert.equal(runtime.t(messages, "workerWorking", { count: 2 }), "2 运行中");
   assert.equal(
     runtime.t(messages, "summary", {
       hosts: runtime.t(messages, "hostCount", { count: 2 }),
@@ -111,10 +113,9 @@ test("messages resolve in English and Simplified Chinese", () => {
     runtime.t(messages, "viewAccessibility", { view: runtime.t(messages, "viewSwimlane") }),
     "泳道视图",
   );
-  assert.equal(runtime.t(messages, "removeHost", { name: "dev" }), "移除 dev");
   assert.equal(runtime.t(messages, "activityWaiting"), "等待回复");
   assert.equal(runtime.t(messages, "activityUnread"), "已完成（未读）");
-  assert.equal(runtime.t(messages, "hideSubagents"), "隐藏子会话");
+  assert.equal(runtime.t(messages, "hideSubagents"), "隐藏子会话（保留 Worker 拓扑）");
   assert.equal(runtime.t(messages, "subagentBadge"), "子会话");
   runtime.dispose();
 });

@@ -5,8 +5,8 @@ import { useMemo, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import type { KanbanHost } from "../../shared/contracts";
 import { agentActivityColor, mergedColor, type ColorScheme } from "../../shared/colors";
-import { AGENT_ACTIVITY_ICONS, providerIcon } from "../../shared/model";
-import type { SessionCard } from "../../shared/session-model";
+import { AGENT_ACTIVITIES, AGENT_ACTIVITY_ICONS, providerIcon } from "../../shared/model";
+import type { PlanSummary, SessionCard } from "../../shared/session-model";
 import {
   ACTIVITY_MESSAGE_KEYS,
   describeRelativeTime,
@@ -16,6 +16,7 @@ import {
 import { messages } from "../messages";
 
 export interface SessionCardActions {
+  hideSubagents?: boolean;
   onOpenSession(host: KanbanHost, card: SessionCard, agentId?: string): void;
   onOpenWorkspace(host: KanbanHost, workspaceId: string): void;
   onArchiveSession(host: KanbanHost, card: SessionCard): Promise<unknown>;
@@ -28,7 +29,7 @@ interface SessionCardViewProps extends SessionCardActions {
   theme: PluginTheme;
   scheme: ColorScheme;
   compact: boolean;
-  /** Dense mode for swimlane columns: hides children list and labels. */
+  /** Dense swimlane mode: compact metadata; the worker capsule stays visible. */
   dense?: boolean;
   nowMs: number;
 }
@@ -39,6 +40,19 @@ export function SessionCardView(props: SessionCardViewProps) {
   const styles = useMemo(() => createStyles(theme, compact, dense ?? false), [theme, compact, dense]);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [childrenExpanded, setChildrenExpanded] = useState<boolean | null>(null);
+  const showChildren = childrenExpanded ?? (!props.hideSubagents && !dense);
+  const workerWarning = card.children.some((child) => child.pendingPermissionCount > 0);
+  const workerSummary = AGENT_ACTIVITIES.map((activity) => {
+    const group = card.children.filter((child) => child.activity === activity);
+    if (group.length === 0) return null;
+    const profiles = group.map((child) => child.profileId).filter(Boolean).slice(0, 2).join(" · ");
+    const key = {
+      working: "workerWorking", waiting: "workerWaiting", unread: "workerUnread",
+      failing: "workerFailing", idle: "workerIdle",
+    } as const;
+    return t(key[activity], { count: group.length }) + (profiles ? " (" + profiles + ")" : "");
+  }).filter(Boolean).join(" · ");
   const color = agentActivityColor(card.activity, theme, scheme);
   const risky = card.activity === "working" || card.activity === "waiting";
   const pullRequest = card.pullRequest;
@@ -151,36 +165,52 @@ export function SessionCardView(props: SessionCardViewProps) {
           </Pressable>
         ) : null}
 
-        {!dense && card.children.length > 0 ? (
-          <View style={styles.children}>
-            {card.children.slice(0, 3).map((child) => (
-              <Pressable
-                key={child.id}
-                accessibilityRole="button"
-                accessibilityLabel={t("openSubagentAccessibility", { title: child.title })}
-                onPress={(event) => {
-                  event.stopPropagation?.();
-                  props.onOpenSession(host, card, child.id);
-                }}
-                style={({ pressed }) => [styles.childRow, pressed ? styles.cardPressed : null]}
-              >
-                <Icon
-                  name={AGENT_ACTIVITY_ICONS[child.activity]}
-                  size={11}
-                  color={agentActivityColor(child.activity, theme, scheme)}
-                />
-                <Text style={styles.childText} numberOfLines={1}>
-                  {child.shortName}
-                </Text>
-                <Icon name="ChevronRight" size={11} color={theme.colors.foregroundMuted} />
-              </Pressable>
-            ))}
-            {card.children.length > 3 ? (
-              <Text style={styles.moreText}>
-                {t("moreSubagents", { count: card.children.length - 3 })}
+        <PlanBadge summary={card.planSummary} theme={theme} />
+
+        {card.children.length > 0 ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showChildren }}
+              onPress={(event) => {
+                event.stopPropagation?.();
+                setChildrenExpanded(!showChildren);
+              }}
+              style={styles.workerCapsule}
+            >
+              <Icon name="ListTree" size={12} color={workerWarning ? theme.colors.statusDanger : theme.colors.accent} />
+              <Text style={[styles.workerText, workerWarning ? { color: theme.colors.statusDanger } : null]} numberOfLines={2}>
+                {workerSummary}
               </Text>
+              <Icon name={showChildren ? "ChevronUp" : "ChevronDown"} size={11} color={theme.colors.foregroundMuted} />
+            </Pressable>
+            {showChildren ? (
+              <View style={styles.children}>
+                {card.children.map((child) => (
+                  <Pressable
+                    key={child.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("openSubagentAccessibility", { title: child.title })}
+                    onPress={(event) => {
+                      event.stopPropagation?.();
+                      props.onOpenSession(host, card, child.id);
+                    }}
+                    style={({ pressed }) => [styles.childRow, pressed ? styles.cardPressed : null]}
+                  >
+                    <Icon name={AGENT_ACTIVITY_ICONS[child.activity]} size={11} color={agentActivityColor(child.activity, theme, scheme)} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.childText} numberOfLines={1}>{child.profileId || child.shortName}</Text>
+                      <Text style={styles.meta} numberOfLines={1}>
+                        {child.modelFamily || child.provider} · {child.activity === "working" && child.createdAtMs > 0 ? t("workerElapsed", { minutes: Math.max(0, Math.floor((nowMs - child.createdAtMs) / 60_000)) }) : formatShortDate(child.lastActivityAtMs || nowMs, locale)}
+                        {child.pendingPermissionCount > 0 ? " · " + t("workerPermissions", { count: child.pendingPermissionCount }) : ""}
+                      </Text>
+                    </View>
+                    <Icon name="ChevronRight" size={11} color={theme.colors.foregroundMuted} />
+                  </Pressable>
+                ))}
+              </View>
             ) : null}
-          </View>
+          </>
         ) : null}
 
         <View style={styles.actionsRow}>
@@ -254,6 +284,18 @@ export function SessionCardView(props: SessionCardViewProps) {
   );
 }
 
+export function PlanBadge({ summary, theme }: { summary: PlanSummary | null; theme: PluginTheme }) {
+  const { t } = useTranslation(messages);
+  const styles = useMemo(() => createStyles(theme, false, false), [theme]);
+  if (!summary) return null;
+  return (
+    <Text accessibilityLabel={summary.title} style={[styles.plan, summary.openBlocking > 0 ? { color: theme.colors.statusDanger } : null]}>
+      {t("planProgress", { done: summary.done, total: summary.total })}
+      {summary.openBlocking > 0 ? " · " + t("planBlocking", { count: summary.openBlocking }) : summary.total > 0 && summary.done === summary.total ? " ✓" : ""}
+    </Text>
+  );
+}
+
 function createStyles(theme: PluginTheme, compact: boolean, dense: boolean) {
   return StyleSheet.create({
     card: {
@@ -286,10 +328,12 @@ function createStyles(theme: PluginTheme, compact: boolean, dense: boolean) {
     workspaceLinkText: { color: theme.colors.accent, fontSize: 11 },
     prRow: { flexDirection: "row", alignItems: "center", gap: 4 },
     prText: { fontSize: 11 },
+    plan: { color: theme.colors.accent, fontSize: 10, fontWeight: "700", alignSelf: "flex-start", backgroundColor: theme.colors.surface2, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 3 },
+    workerCapsule: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: compact ? 10 : 4, paddingHorizontal: 5, backgroundColor: theme.colors.surface2, borderRadius: 5 },
+    workerText: { flex: 1, color: theme.colors.foregroundMuted, fontSize: 10 },
     children: { gap: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border, paddingTop: 4 },
     childRow: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 3, paddingHorizontal: 4, borderRadius: 5 },
-    childText: { color: theme.colors.foreground, fontSize: 11, flex: 1 },
-    moreText: { color: theme.colors.foregroundMuted, fontSize: 10, paddingHorizontal: 4 },
+    childText: { color: theme.colors.foreground, fontSize: 11 },
     actionsRow: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 2 },
     actionButton: { width: 26, height: 24, alignItems: "center", justifyContent: "center" },
   });

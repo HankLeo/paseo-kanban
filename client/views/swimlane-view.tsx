@@ -17,7 +17,7 @@ import {
   type LaneDimension,
   type SessionCard,
 } from "../../shared/session-model";
-import { SessionCardView, type SessionCardActions } from "../components/session-card";
+import { PlanBadge, SessionCardView, type SessionCardActions } from "../components/session-card";
 import { ACTIVITY_MESSAGE_KEYS } from "../i18n";
 import { messages } from "../messages";
 
@@ -143,6 +143,7 @@ function LaneHeader({ lane, theme, styles }: { lane: Lane<KanbanHost>; theme: Pl
           {lane.subtitle}
         </Text>
       ) : null}
+      {lane.workspaceId ? <PlanBadge summary={lane.cards[0]?.planSummary ?? null} theme={theme} /> : null}
       <Text style={styles.laneCount}>{lane.cards.length}</Text>
     </View>
   );
@@ -162,6 +163,7 @@ function CardCell({
       scheme={props.scheme}
       compact={props.compact}
       dense={dense}
+      hideSubagents={props.hideSubagents}
       nowMs={props.nowMs}
       onOpenSession={props.onOpenSession}
       onOpenWorkspace={props.onOpenWorkspace}
@@ -196,7 +198,7 @@ function createStyles(theme: PluginTheme, compact: boolean) {
     columnHeaderText: { fontSize: 11, fontWeight: "700", flex: 1 },
     columnCount: { color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "700" },
     lane: { gap: 6 },
-    laneHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+    laneHeader: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
     laneTitle: { color: theme.colors.foreground, fontSize: 13, fontWeight: "700", flexShrink: 1 },
     laneSubtitle: { color: theme.colors.foregroundMuted, fontSize: 11, flex: 1 },
     laneCount: { color: theme.colors.foregroundMuted, fontSize: 11, fontWeight: "700" },

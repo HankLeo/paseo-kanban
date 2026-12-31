@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PaseoAgent, PaseoWorkspace } from "@getpaseo/client";
 import { AGENT_ACTIVITIES, DEFAULT_ACTIVITY_FILTERS, type AgentActivity } from "./model";
-import { buildGanttSections, buildLanes, buildSessionCards, filterSessionCards } from "./session-model";
+import { buildGanttSections, buildLanes, buildSessionCards, filterSessionCards, modelFamily, parsePlanSummary } from "./session-model";
 
 function agent(overrides: Record<string, unknown>): PaseoAgent {
   return {
@@ -40,6 +40,57 @@ function workspace(overrides: Record<string, unknown>): PaseoWorkspace {
   } as unknown as PaseoWorkspace;
 }
 
+test("reads only valid native unread metadata without cross-host id collisions", () => {
+  for (const value of [null, 123, {}, "not-a-date", "", "2026", "2026-12-31"]) {
+    const cards = buildSessionCards({ workspaces: [workspace({})], agents: [agent({ metadata: { "paseoKanban.unreadAt": value } })] });
+    assert.equal(cards[0].activity, "idle");
+    assert.equal(cards[0].unreadMarkedAt, null);
+  }
+  const timestamp = "2026-09-16T00:00:00.000Z";
+  const marked = buildSessionCards({ workspaces: [workspace({})], agents: [agent({ metadata: { "paseoKanban.unreadAt": timestamp } })] });
+  const otherHost = buildSessionCards({ workspaces: [workspace({})], agents: [agent({ metadata: {} })] });
+  assert.equal(marked[0].activity, "unread");
+  assert.equal(otherHost[0].activity, "idle");
+  for (const status of ["running", "error"]) {
+    const cards = buildSessionCards({ workspaces: [workspace({})], agents: [agent({ status, metadata: { "paseoKanban.unreadAt": timestamp } })] });
+    assert.notEqual(cards[0].activity, "unread");
+  }
+});
+
+test("preserves worker profile, model family, timing and pending counts with hidden sub-sessions", () => {
+  const cards = buildSessionCards({ workspaces: [workspace({})], agents: [
+    agent({ id: "root" }),
+    agent({ id: "worker", provider: "opencode", model: "deepseek-v3", status: "running", labels: { "paseo.parent-agent-id": "root", "profile-dispatch.profile": "deep-coder" } }),
+    agent({ id: "reviewer", model: "gpt-5", labels: { "paseo.parent-agent-id": "root", "profile-dispatch.profile": "cr-reviewer" }, pendingPermissions: [{ id: "p" }] }),
+  ] });
+  const hidden = filterSessionCards(cards, { hideSubagents: true });
+  assert.equal(hidden[0].children.length, 2);
+  const children = new Map(hidden[0].children.map((child) => [child.id, child]));
+  assert.equal(children.get("worker")?.profileId, "deep-coder");
+  assert.equal(children.get("worker")?.modelFamily, "DeepSeek");
+  assert.equal(children.get("worker")?.provider, "opencode");
+  assert.equal(children.get("worker")?.model, "deepseek-v3");
+  assert.equal(children.get("worker")?.createdAtMs, Date.parse("2026-09-10T00:00:00.000Z"));
+  assert.equal(children.get("reviewer")?.pendingPermissionCount, 1);
+  assert.equal(children.get("reviewer")?.modelFamily, "GPT");
+  for (const [model, family] of [["GLM-4", "GLM"], ["kimi-k2", "Kimi"], ["gemini-3", "Gemini"], ["claude-opus", "Claude"], ["gpt-5", "GPT"], ["unknown", "unknown"]]) {
+    assert.equal(modelFamily(model, "opencode"), family);
+  }
+  assert.equal(modelFamily(null, "opencode"), null);
+});
+
+test("parses and attaches workspace plan summaries and rejects malformed metadata", () => {
+  const summary = { title: "Release", total: 4, done: 2, ready: 1, running: 1, failed: 0, openBlocking: 1, updatedAt: "2026-12-31T00:00:00.000Z" };
+  assert.deepEqual(parsePlanSummary(summary), summary);
+  for (const value of [null, [], "{}", 1, {}, { ...summary, total: -1 }, { ...summary, done: 5 }, { ...summary, ready: 0.5 }, { ...summary, failed: NaN }, { ...summary, openBlocking: "1" }, { ...summary, updatedAt: "invalid" }, { ...summary, title: " " }, { ...summary, running: Infinity }]) {
+    assert.equal(parsePlanSummary(value), null, JSON.stringify(value));
+  }
+  const cards = buildSessionCards({ workspaces: [workspace({ metadata: { "profileDispatch.planSummary": summary } })], agents: [agent({ id: "a" }), agent({ id: "b" })] });
+  assert.deepEqual(cards.map(({ planSummary }) => planSummary), [summary, summary]);
+  const completed = { ...summary, done: 4, ready: 0, running: 0, openBlocking: 0 };
+  assert.deepEqual(parsePlanSummary(completed), completed);
+});
+
 test("builds cards for root sessions and skips archived or archiving entries", () => {
   const cards = buildSessionCards({
     workspaces: [workspace({}), workspace({ id: "ws-archiving", archivingAt: "2026-09-14T00:00:00.000Z" })],
@@ -49,7 +100,6 @@ test("builds cards for root sessions and skips archived or archiving entries", (
       agent({ id: "in-archiving-ws", workspaceId: "ws-archiving" }),
       agent({ id: "no-workspace", workspaceId: undefined }),
     ],
-    unreadMarks: {},
   });
   assert.deepEqual(cards.map((card) => card.id), ["live"]);
   assert.equal(cards[0]?.activity, "idle");
@@ -74,8 +124,10 @@ test("an active unread mark promotes an idle session to unread", () => {
   const marked = "2026-09-14T12:00:00.000Z";
   const cards = buildSessionCards({
     workspaces: [workspace({})],
-    agents: [agent({ id: "marked" }), agent({ id: "stale-mark", updatedAt: "2026-09-15T00:00:00.000Z" })],
-    unreadMarks: { marked, "stale-mark": "2026-09-13T00:00:00.000Z" },
+    agents: [
+      agent({ id: "marked", metadata: { "paseoKanban.unreadAt": marked } }),
+      agent({ id: "stale-mark", updatedAt: "2026-09-15T00:00:00.000Z", attentionTimestamp: "2026-09-15T00:00:00.000Z", metadata: { "paseoKanban.unreadAt": "2026-09-13T00:00:00.000Z" } }),
+    ],
   });
   const byId = new Map(cards.map((card) => [card.id, card]));
   assert.equal(byId.get("marked")?.activity, "unread");
@@ -98,11 +150,10 @@ test("nests subagent sessions under their parent and keeps foreign-workspace chi
         labels: { "paseo.parent-agent-id": "parent" },
       }),
     ],
-    unreadMarks: {},
   });
   const byId = new Map(cards.map((card) => [card.id, card]));
   assert.equal(cards.length, 2);
-  assert.deepEqual(byId.get("parent")?.children.map((child) => child.id), ["child"]);
+  assert.deepEqual(byId.get("parent")?.children.map((child) => child.id), ["child", "child-elsewhere"]);
   assert.equal(byId.get("parent")?.hasParent, false);
   assert.equal(byId.get("parent")?.parentAgentId, null);
   assert.equal(byId.get("child-elsewhere")?.workspaceId, "ws2");
@@ -128,13 +179,12 @@ test("records parent metadata for nested, detached, orphan, and cross-host subag
       }),
       agent({ id: "orphan", labels: { "paseo.parent-agent-id": "ghost" } }),
     ],
-    unreadMarks: {},
   });
   const byId = new Map(cards.map((card) => [card.id, card]));
   assert.equal(byId.get("root")?.hasParent, false);
   assert.equal(byId.get("root")?.parentAgentId, null);
   assert.equal(byId.get("root")?.parentServerId, null);
-  assert.deepEqual(byId.get("root")?.children.map((child) => child.id), ["child"]);
+  assert.deepEqual(byId.get("root")?.children.map((child) => child.id), ["child", "foreign"]);
   assert.equal(byId.get("child"), undefined);
   assert.equal(byId.get("foreign")?.hasParent, true);
   assert.equal(byId.get("foreign")?.parentAgentId, "root");
@@ -145,7 +195,7 @@ test("records parent metadata for nested, detached, orphan, and cross-host subag
   assert.equal(byId.get("orphan")?.parentAgentId, "ghost");
 });
 
-test("filterSessionCards hides subagent cards and nested children when requested", () => {
+test("filterSessionCards hides standalone subagent cards and retains worker topology when requested", () => {
   const cards = buildSessionCards({
     workspaces: [workspace({}), workspace({ id: "ws2", title: "Workspace Two" })],
     agents: [
@@ -157,16 +207,15 @@ test("filterSessionCards hides subagent cards and nested children when requested
         labels: { "paseo.parent-agent-id": "root" },
       }),
     ],
-    unreadMarks: {},
   });
 
   const shown = filterSessionCards(cards);
   assert.deepEqual(shown.map((card) => card.id).sort(), ["foreign", "root"]);
-  assert.equal(shown.find((card) => card.id === "root")?.children.length, 1);
+  assert.equal(shown.find((card) => card.id === "root")?.children.length, 2);
 
   const hidden = filterSessionCards(cards, { hideSubagents: true });
   assert.deepEqual(hidden.map((card) => card.id), ["root"]);
-  assert.equal(hidden[0]?.children.length, 0);
+  assert.equal(hidden[0]?.children.length, 2);
 });
 
 test("sorts cards by activity rank then recency", () => {
@@ -177,7 +226,6 @@ test("sorts cards by activity rank then recency", () => {
       agent({ id: "waiting-old", status: "idle", attentionReason: "permission", updatedAt: "2026-09-10T00:00:00.000Z" }),
       agent({ id: "idle-old", updatedAt: "2026-09-11T00:00:00.000Z" }),
     ],
-    unreadMarks: {},
   });
   assert.deepEqual(cards.map((card) => card.id), ["waiting-old", "idle-recent", "idle-old"]);
 });
@@ -188,12 +236,10 @@ test("builds lanes per workspace, host, and project dimension", () => {
   const cardsA = buildSessionCards({
     workspaces: [workspace({}), workspace({ id: "ws2", title: "Workspace Two" })],
     agents: [agent({ id: "a1" }), agent({ id: "a2", workspaceId: "ws2" })],
-    unreadMarks: {},
   });
   const cardsB = buildSessionCards({
     workspaces: [workspace({})],
     agents: [agent({ id: "b1" })],
-    unreadMarks: {},
   });
   const entries = [
     { host: hostA, cards: cardsA },
@@ -227,7 +273,6 @@ test("clamps gantt bars to the window, extends working bars to now, and drops st
       agent({ id: "working", status: "running", createdAt: "2026-09-14T00:00:00.000Z", updatedAt: "2026-09-14T12:00:00.000Z" }),
       agent({ id: "stale", createdAt: "2026-08-01T00:00:00.000Z", updatedAt: "2026-08-20T00:00:00.000Z" }),
     ],
-    unreadMarks: {},
   });
   const sections = buildGanttSections([{ host, cards }], "7d", now);
   assert.equal(sections.length, 1);
@@ -236,4 +281,25 @@ test("clamps gantt bars to the window, extends working bars to now, and drops st
   // Session created before the window starts at the window edge, not at creation.
   assert.equal(bars.get("old-but-live")?.startMs, now - 7 * 24 * 60 * 60 * 1000);
   assert.equal(bars.get("working")?.endMs, now);
+});
+
+test("metadata writes advancing updatedAt do not expire a fresh unread mark", () => {
+  const cards = buildSessionCards({ workspaces: [workspace({})], agents: [agent({
+    updatedAt: "2026-12-31T00:00:01.000Z",
+    attentionTimestamp: "2026-12-30T00:00:00.000Z",
+    metadata: { "paseoKanban.unreadAt": "2026-12-31T00:00:00.000Z" },
+  })] });
+  assert.equal(cards[0].activity, "unread");
+  assert.equal(cards[0].unreadMarkedAt, "2026-12-31T00:00:00.000Z");
+});
+
+
+test("does not attach a remote-parent worker to an unrelated local agent with the same id", () => {
+  const cards = buildSessionCards({ serverId: "a", workspaces: [workspace({})], agents: [
+    agent({ id: "same-id" }),
+    agent({ id: "worker", labels: { "paseo.parent-agent-id": "same-id", "paseo.parent-server-id": "b" } }),
+  ] });
+  assert.equal(cards.length, 2);
+  assert.equal(cards.find(({ id }) => id === "same-id")?.children.length, 0);
+  assert.equal(cards.find(({ id }) => id === "worker")?.parentServerId, "b");
 });

@@ -8,5 +8,5 @@
       "description": "以泳道、列表和甘特图聚合多个 daemon 的 Paseo 会话看板。"
     }
   },
-  "requirements": { "paseo": ">=0.13.0" }
+  "requirements": { "paseo": ">=0.22.4" }
 }

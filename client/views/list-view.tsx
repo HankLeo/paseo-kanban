@@ -12,7 +12,7 @@ import {
 } from "../../shared/colors";
 import { projectInitial } from "../../shared/model";
 import { buildLanes, type HostCards, type Lane } from "../../shared/session-model";
-import { SessionCardView, type SessionCardActions } from "../components/session-card";
+import { PlanBadge, SessionCardView, type SessionCardActions } from "../components/session-card";
 import { messages } from "../messages";
 
 export interface ListViewProps extends SessionCardActions {
@@ -159,6 +159,7 @@ function WorkspaceSection({
             ) : null}
           </>
         )}
+        <PlanBadge summary={firstCard?.planSummary ?? null} theme={theme} />
         <View style={styles.sectionMeta}>
           {multiHost ? (
             <Text style={styles.sectionMetaText}>{lane.host.name}</Text>
@@ -218,6 +219,7 @@ function WorkspaceSection({
             theme={props.theme}
             scheme={props.scheme}
             compact={props.compact}
+            hideSubagents={props.hideSubagents}
             nowMs={nowMs}
             onOpenSession={props.onOpenSession}
             onOpenWorkspace={props.onOpenWorkspace}
@@ -235,7 +237,7 @@ function createStyles(theme: PluginTheme, compact: boolean) {
   return StyleSheet.create({
     list: { padding: gutter, gap: 16 },
     section: { gap: 8 },
-    sectionHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+    sectionHeader: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
     projectIcon: { width: 22, height: 22, borderRadius: 6, alignItems: "center", justifyContent: "center" },
     projectInitial: { color: "#ffffff", fontSize: 11, fontWeight: "800" },
     sectionTitle: { color: theme.colors.foreground, fontSize: 14, fontWeight: "700", flexShrink: 1 },

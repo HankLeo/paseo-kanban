@@ -32,6 +32,7 @@ export interface SessionChild {
   modelFamily: string | null;
   createdAtMs: number;
   pendingPermissionCount: number;
+  planSummary: PlanSummary | null;
 }
 
 export interface SessionCard {
@@ -127,7 +128,9 @@ export function isUnreadMarkActive(
   return marked > 0 && marked >= agentActivityAtMs;
 }
 
-function toSessionChild(agent: PaseoAgent): SessionChild {
+const CHILD_ROLLUP_ACTIVITIES = new Set<AgentActivity>(["waiting", "failing", "working"]);
+
+function toSessionChild(agent: PaseoAgent, workspace: PaseoWorkspace | undefined): SessionChild {
   const title = agent.title?.trim() || providerLabel(agent.provider);
   return {
     id: agent.id,
@@ -142,6 +145,7 @@ function toSessionChild(agent: PaseoAgent): SessionChild {
     createdAtMs: parseTime(agent.createdAt),
     pendingPermissionCount: agent.pendingPermissions?.length ?? 0,
     lastActivityAtMs: Math.max(parseTime(agent.updatedAt), parseTime(agent.attentionTimestamp)),
+    planSummary: parsePlanSummary(workspace?.metadata?.["profileDispatch.planSummary"]),
   };
 }
 
@@ -177,7 +181,7 @@ export function buildSessionCards(input: {
     if (parentServerId && input.serverId && parentServerId !== input.serverId) continue;
     if (!parentId || !agentsById.has(parentId) || parentId === agent.id) continue;
     const list = childrenByParent.get(parentId) ?? [];
-    list.push(toSessionChild(agent));
+    list.push(toSessionChild(agent, workspacesById.get(agent.workspaceId as string)));
     childrenByParent.set(parentId, list);
   }
 
@@ -188,7 +192,7 @@ export function buildSessionCards(input: {
     if (!remoteParent && !isWorkspaceRootAgent(agent, agentsById)) continue;
     const workspace = workspacesById.get(agent.workspaceId as string);
     if (!workspace) continue;
-    const lastActivityAtMs = Math.max(
+    let lastActivityAtMs = Math.max(
       parseTime(agent.updatedAt),
       parseTime(agent.attentionTimestamp),
     );
@@ -210,6 +214,23 @@ export function buildSessionCards(input: {
       const rank = AGENT_ACTIVITY_RANK[a.activity] - AGENT_ACTIVITY_RANK[b.activity];
       return rank !== 0 ? rank : b.lastActivityAtMs - a.lastActivityAtMs;
     });
+    // Roll up active child worker urgency (waiting > failing > working) so an idle parent
+    // waiting on background workers stays visible under the default non-idle board filter.
+    for (const child of children) {
+      if (CHILD_ROLLUP_ACTIVITIES.has(child.activity)) {
+        if (AGENT_ACTIVITY_RANK[child.activity] < AGENT_ACTIVITY_RANK[activity]) {
+          activity = child.activity;
+        }
+        if (child.lastActivityAtMs > lastActivityAtMs) {
+          lastActivityAtMs = child.lastActivityAtMs;
+        }
+      }
+    }
+    const ownPlan = parsePlanSummary(workspace.metadata?.["profileDispatch.planSummary"]);
+    const childPlan =
+      children.find((child) => CHILD_ROLLUP_ACTIVITIES.has(child.activity) && child.planSummary)?.planSummary ??
+      children.find((child) => child.planSummary)?.planSummary ??
+      null;
     cards.push({
       id: agent.id,
       title,
@@ -233,7 +254,7 @@ export function buildSessionCards(input: {
       hasParent: parentAgentId !== null,
       children,
       unreadMarkedAt,
-      planSummary: parsePlanSummary(workspace.metadata?.["profileDispatch.planSummary"]),
+      planSummary: ownPlan ?? childPlan,
     });
   }
   return cards.sort(compareCards);

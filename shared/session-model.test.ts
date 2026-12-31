@@ -303,3 +303,38 @@ test("does not attach a remote-parent worker to an unrelated local agent with th
   assert.equal(cards.find(({ id }) => id === "same-id")?.children.length, 0);
   assert.equal(cards.find(({ id }) => id === "worker")?.parentServerId, "b");
 });
+
+test("rolls up active child worker status and cross-worktree planSummary onto an idle parent", () => {
+  const summary = {
+    title: "P3 rollout",
+    total: 2,
+    done: 1,
+    ready: 0,
+    running: 1,
+    failed: 0,
+    openBlocking: 0,
+    updatedAt: "2026-12-31T00:05:00.000Z",
+  };
+  const cards = buildSessionCards({
+    workspaces: [
+      workspace({ id: "ws-main" }),
+      workspace({ id: "ws-wt", metadata: { "profileDispatch.planSummary": summary } }),
+    ],
+    agents: [
+      agent({ id: "parent", workspaceId: "ws-main", status: "idle", updatedAt: "2026-12-31T00:00:00.000Z" }),
+      agent({
+        id: "child-worker",
+        workspaceId: "ws-wt",
+        status: "running",
+        updatedAt: "2026-12-31T00:06:00.000Z",
+        labels: { "paseo.parent-agent-id": "parent", "profile-dispatch.profile": "deep-coder" },
+      }),
+    ],
+  });
+  const visible = filterSessionCards(cards, { hideSubagents: true });
+  assert.equal(visible.length, 1);
+  assert.equal(visible[0].id, "parent");
+  assert.equal(visible[0].activity, "working");
+  assert.equal(visible[0].lastActivityAtMs, Date.parse("2026-12-31T00:06:00.000Z"));
+  assert.deepEqual(visible[0].planSummary, summary);
+});

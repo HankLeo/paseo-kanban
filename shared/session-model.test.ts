@@ -73,7 +73,7 @@ test("preserves worker profile, model family, timing and pending counts with hid
   assert.equal(children.get("worker")?.createdAtMs, Date.parse("2026-09-10T00:00:00.000Z"));
   assert.equal(children.get("reviewer")?.pendingPermissionCount, 1);
   assert.equal(children.get("reviewer")?.modelFamily, "GPT");
-  for (const [model, family] of [["GLM-4", "GLM"], ["kimi-k2", "Kimi"], ["gemini-3", "Gemini"], ["claude-opus", "Claude"], ["gpt-5", "GPT"], ["unknown", "unknown"]]) {
+  for (const [model, family] of [["GLM-4", "GLM"], ["kimi-k2", "Kimi"], ["gemini-2.5", "Gemini"], ["claude-opus", "Claude"], ["gpt-5", "GPT"], ["unknown", "unknown"]]) {
     assert.equal(modelFamily(model, "opencode"), family);
   }
   assert.equal(modelFamily(null, "opencode"), null);

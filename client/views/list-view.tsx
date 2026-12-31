@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { KanbanHost } from "../../shared/contracts";
 import {
@@ -62,6 +62,7 @@ function WorkspaceSection({
   const [saving, setSaving] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const archiveInFlight = useRef(false);
   const colorName = deriveIdentityColorName(firstCard?.projectId || lane.title);
 
   const saveTitle = async () => {
@@ -78,12 +79,14 @@ function WorkspaceSection({
   };
 
   const archive = () => {
-    if (!lane.workspaceId) return;
+    if (archiving || archiveInFlight.current || !lane.workspaceId) return;
+    archiveInFlight.current = true;
     setArchiving(true);
     void props
       .onArchiveWorkspace(lane.host, lane.workspaceId)
       .catch(() => {})
       .finally(() => {
+        archiveInFlight.current = false;
         setArchiving(false);
         setConfirmArchive(false);
       });
@@ -177,6 +180,7 @@ function WorkspaceSection({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={t("confirmArchiveWorkspace")}
+                  disabled={archiving}
                   onPress={archive}
                   style={styles.headerButton}
                 >
@@ -259,7 +263,7 @@ function createStyles(theme: PluginTheme, compact: boolean) {
       borderRadius: 5,
       paddingHorizontal: 6,
     },
-    headerButton: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
+    headerButton: { width: compact ? 44 : 28, height: compact ? 44 : 28, alignItems: "center", justifyContent: "center" },
     sectionCards: { gap: 8 },
   });
 }

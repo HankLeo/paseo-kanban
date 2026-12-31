@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PluginHostSummary } from "@getpaseo/plugin/client";
-import { createHostActions, fetchHost, fetchMultiHost, type ClientResolver } from "../client/multi-host";
+import { ArchiveBlockedError, createHostActions, fetchHost, fetchMultiHost, type ClientResolver } from "../client/multi-host";
 
 const host = (serverId: string, status: PluginHostSummary["status"] = "online"): PluginHostSummary => ({ serverId, label: serverId, status });
 const page = <T>(entries: T[], nextCursor: string | null = null) => ({ entries, pageInfo: { hasMore: nextCursor !== null, nextCursor } });
@@ -93,4 +93,24 @@ test("propagates metadata rejection and archive warnings to the UI without claim
   }) as unknown as ReturnType<ClientResolver>);
   await assert.rejects(actions.setAgentUnread("a", "agent", null), /entityMetadata/);
   await assert.rejects(actions.archiveWorkspace("a", "ws"), /blocked/);
+});
+
+test("ArchiveBlockedError preserves plan-incomplete warnings and daemon error details", async () => {
+  const warnings = [
+    { code: "plan-incomplete", message: "Plan has 2 incomplete tasks and 1 blocking feedback." },
+    { message: "A worker is still running." },
+  ];
+  const actions = createHostActions(() => ({
+    workspaces: { ref: () => ({ archive: async () => ({ archivedAt: null, error: null, warnings }) }) },
+  }) as unknown as ReturnType<ClientResolver>);
+  await assert.rejects(actions.archiveWorkspace("a", "ws"), (cause: unknown) => {
+    assert.ok(cause instanceof ArchiveBlockedError);
+    assert.equal(cause.name, "ArchiveBlockedError");
+    assert.deepEqual(cause.warnings, warnings);
+    assert.equal(cause.warnings.map(({ message }) => message).join("；"), "Plan has 2 incomplete tasks and 1 blocking feedback.；A worker is still running.");
+    return true;
+  });
+  const error = new ArchiveBlockedError([], "daemon refused archive");
+  assert.equal(error.message, "daemon refused archive");
+  assert.deepEqual(error.warnings, []);
 });

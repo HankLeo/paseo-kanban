@@ -1,6 +1,6 @@
 import type { AgentPermissionRequest, AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
 import type { KanbanHost } from "./contracts";
-import { getParentAgentId, providerLabel, shortenName } from "./model";
+import { getParentAgentId, parseTime, providerLabel, shortenName } from "./model";
 
 export interface PendingPermission {
   hostId: string;
@@ -13,6 +13,7 @@ export interface PendingPermission {
   summary: string;
   mode: "direct" | "open-only";
   dangerous: boolean;
+  attentionTimestampMs: number | null;
 }
 
 const DANGEROUS_PATTERNS = [
@@ -24,6 +25,15 @@ const DANGEROUS_PATTERNS = [
   /\bchmod\b[^\n;&|]*\b(?:0?777|a\+rwx)\b/i,
   /\b(?:drop\s+(?:table|database)|truncate\s)/i,
   /--force(?:-with-lease)?\b|\bforce\b/i,
+  /\b(?:curl|wget)\b[^\n;&|]*\|\s*(?:\/(?:[\w.-]+\/)*)?(?:sh|bash|zsh)\b/i,
+  /\bfind\b[^\n;&|]*\s-delete\b/i,
+  /\brsync\b[^\n;&|]*--delete\b/i,
+  /\bgit\b[^\n;&|]*\b(?:restore|checkout)\b[^\n;&|]*\s--(?:\s|$)/i,
+  /\bgit\b[^\n;&|]*\bbranch\b[^\n;&|]*\s-[a-zA-Z]*D[a-zA-Z]*\b/,
+  /\bgit\b[^\n;&|]*\bstash\s+(?:drop|clear)\b/i,
+  /\bdd\s+|\bmkfs(?:\.[\w-]+)?\b/i,
+  /\bkubectl\b[^\n;&|]*\bdelete\b/i,
+  /\bterraform\b[^\n;&|]*\bdestroy\b/i,
 ];
 
 export function isDangerousPermission(request: AgentPermissionRequest): boolean {
@@ -70,9 +80,19 @@ export function collectPendingPermissions(hosts: readonly KanbanHost[]): Pending
           profileId: typeof profile === "string" && profile.trim() ? profile.trim() : null,
           request, summary: permissionSummary(request), dangerous,
           mode: permissionResponse(request, "allow") ? "direct" : "open-only",
+          attentionTimestampMs: parseTime(agent.attentionTimestamp) || null,
         });
       }
     }
   }
-  return items;
+  // Dangerous requests and free-form questions share the urgent tier. Within
+  // each tier show the longest wait first; stable ties retain host/agent order.
+  return items.sort((a, b) => {
+    const urgentA = a.dangerous || a.request.kind === "question";
+    const urgentB = b.dangerous || b.request.kind === "question";
+    if (urgentA !== urgentB) return urgentA ? -1 : 1;
+    const timeA = a.attentionTimestampMs ?? Infinity;
+    const timeB = b.attentionTimestampMs ?? Infinity;
+    return timeA === timeB ? 0 : timeA - timeB;
+  });
 }

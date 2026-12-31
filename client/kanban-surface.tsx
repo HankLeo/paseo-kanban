@@ -1,4 +1,4 @@
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { type PluginScreenProps, useHosts, useSettings, useTranslation } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
@@ -24,7 +24,7 @@ import {
   LANE_DIMENSION_MESSAGE_KEYS,
 } from "./i18n";
 import { messages } from "./messages";
-import { archiveAgent, archiveWorkspace, emptyHost, fetchHost, renameWorkspace, respondToPermission, setAgentUnread } from "./multi-host";
+import { ArchiveBlockedError, archiveAgent, archiveWorkspace, emptyHost, fetchHost, renameWorkspace, respondToPermission, setAgentUnread } from "./multi-host";
 import { AskBar } from "./components/ask-bar";
 import { GanttView } from "./views/gantt-view";
 import { ListView } from "./views/list-view";
@@ -69,6 +69,14 @@ export function KanbanSurface({ theme, layout, navigation }: PluginScreenProps) 
   );
   const [hideSubagents, setHideSubagents] = useState(true);
 
+  // useQueries structurally shares the combined result, keeping directory state
+  // stable when only fetching flags or mutation state change.
+  const combineHostQueries = useCallback((queries: UseQueryResult<KanbanHost, Error>[]) => ({
+    hosts: queries.map(({ data, error, isPending }) => ({ data, error, isPending })),
+    isFetching: queries.some((query) => query.isFetching),
+    refreshedAt: Math.max(0, ...queries.map((query, index) =>
+      configuredHosts[index]?.status === "online" && query.data?.reachable ? query.dataUpdatedAt : 0)),
+  }), [configuredHosts]);
   const hostQueries = useQueries({
     queries: configuredHosts.map((host) => ({
       queryKey: [...SNAPSHOT_KEY, host.serverId, host.label, host.status],
@@ -78,48 +86,62 @@ export function KanbanSurface({ theme, layout, navigation }: PluginScreenProps) 
       refetchIntervalInBackground: false,
       refetchOnWindowFocus: false,
     })),
+    combine: combineHostQueries,
   });
   const invalidateBoard = useCallback(
     () => queryClient.invalidateQueries({ queryKey: SNAPSHOT_KEY }),
     [queryClient],
   );
-  const refreshHost = (serverId: string) =>
-    queryClient.invalidateQueries({ queryKey: [...SNAPSHOT_KEY, serverId] });
+  const refreshHost = useCallback(
+    (serverId: string) => queryClient.invalidateQueries({ queryKey: [...SNAPSHOT_KEY, serverId] }),
+    [queryClient],
+  );
 
   const archiveSession = useMutation({
     mutationFn: ({ hostId, agentId }: { hostId: string; agentId: string }) => archiveAgent(hostId, agentId),
-    onSuccess: invalidateBoard,
+    onSuccess: (_result, { hostId }) => refreshHost(hostId),
     onError: (cause) =>
       toast.error(cause instanceof Error ? cause.message : t("archiveSessionError")),
   });
   const toggleUnread = useMutation({
     mutationFn: ({ hostId, agentId, marked }: { hostId: string; agentId: string; marked: boolean }) =>
       setAgentUnread(hostId, agentId, marked ? null : new Date().toISOString()),
-    onSuccess: invalidateBoard,
+    onSuccess: (_result, { hostId }) => refreshHost(hostId),
     onError: (cause) =>
       toast.error(t("toggleUnreadError") + (cause instanceof Error ? " " + cause.message : "")),
   });
   const rename = useMutation({
     mutationFn: ({ hostId, workspaceId, title }: { hostId: string; workspaceId: string; title: string | null }) => renameWorkspace(hostId, workspaceId, title),
-    onSuccess: invalidateBoard,
+    onSuccess: (_result, { hostId }) => refreshHost(hostId),
     onError: (cause) =>
       toast.error(cause instanceof Error ? cause.message : t("renameWorkspaceError")),
   });
   const archiveWs = useMutation({
     mutationFn: ({ hostId, workspaceId }: { hostId: string; workspaceId: string }) => archiveWorkspace(hostId, workspaceId),
-    onSuccess: invalidateBoard,
-    onError: (cause) =>
-      toast.error(cause instanceof Error && cause.message !== "Workspace archive was blocked" ? cause.message : t("archiveWorkspaceError")),
+    onSuccess: (_result, { hostId }) => refreshHost(hostId),
+    onError: (cause) => {
+      if (cause instanceof ArchiveBlockedError) {
+        const warnings = cause.warnings.map((warning) => warning.message).join("；");
+        toast.error(t("archiveWorkspaceError") + " " + (warnings || cause.message));
+      } else {
+        toast.error(cause instanceof Error ? cause.message : t("archiveWorkspaceError"));
+      }
+    },
   });
-  const allHosts = configuredHosts.map((host, index) =>
-    host.status === "online"
-      ? hostQueries[index]?.data ?? { ...emptyHost(host), reachable: true }
-      : emptyHost(host),
+  const allHosts = useMemo(() => configuredHosts.map((host, index) => {
+    const query = hostQueries.hosts[index];
+    if (host.status !== "online") return emptyHost(host);
+    if (query?.data) return query.data;
+    if (query?.error) return { ...emptyHost(host), error: query.error.message };
+    return { ...emptyHost(host), reachable: Boolean(query?.isPending) };
+  }), [configuredHosts, hostQueries.hosts]);
+  const isPending = hostQueries.hosts.some((query) => query.isPending);
+  const isFetching = hostQueries.isFetching;
+  const refreshedAt = hostQueries.refreshedAt;
+  const pendingPermissions = useMemo(
+    () => collectPendingPermissions(allHosts),
+    [allHosts],
   );
-  const isPending = hostQueries.some((query) => query.isPending);
-  const isFetching = hostQueries.some((query) => query.isFetching);
-  const refreshedAt = Math.max(0, ...hostQueries.map((query) => query.dataUpdatedAt));
-  const pendingPermissions = collectPendingPermissions(allHosts);
   const answerPermission = async (item: PendingPermission, behavior: "allow" | "deny") => {
     const response = permissionResponse(item.request, behavior);
     if (!response) return;
@@ -147,7 +169,10 @@ export function KanbanSurface({ theme, layout, navigation }: PluginScreenProps) 
   };
   const activeFilter =
     hostFilter === "all" || allHosts.some(({ id }) => id === hostFilter) ? hostFilter : "all";
-  const visibleHosts = activeFilter === "all" ? allHosts : allHosts.filter(({ id }) => id === activeFilter);
+  const visibleHosts = useMemo(
+    () => activeFilter === "all" ? allHosts : allHosts.filter(({ id }) => id === activeFilter),
+    [allHosts, activeFilter],
+  );
 
   const cardsByHost = useMemo<HostCards<KanbanHost>[]>(
     () =>
@@ -244,7 +269,7 @@ export function KanbanSurface({ theme, layout, navigation }: PluginScreenProps) 
     theme,
     scheme,
     compact,
-    nowMs: Date.now(),
+    nowMs: refreshedAt,
     hideSubagents,
     onOpenSession: openSession,
     onOpenWorkspace: openWorkspace,

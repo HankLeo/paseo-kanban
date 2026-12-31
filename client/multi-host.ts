@@ -4,6 +4,16 @@ import type { KanbanHost } from "../shared/contracts";
 
 export type ClientResolver = (serverId: string) => Pick<PaseoApi, "workspaces" | "agents">;
 
+export class ArchiveBlockedError extends Error {
+  readonly warnings: readonly { code?: string; message: string }[];
+
+  constructor(warnings: readonly { code?: string; message: string }[], message?: string | null) {
+    super(message || "Workspace archive was blocked");
+    this.name = "ArchiveBlockedError";
+    this.warnings = warnings;
+  }
+}
+
 export function emptyHost(host: PluginHostSummary): KanbanHost {
   return {
     id: host.serverId, serverId: host.serverId, name: host.label || host.serverId,
@@ -81,7 +91,7 @@ export function createHostActions(resolveClient: ClientResolver = getPaseoClient
   return {
     async archiveWorkspace(serverId: string, workspaceId: string) {
       const result = await resolveClient(serverId).workspaces.ref(workspaceId).archive();
-      if (!result.archivedAt) throw new Error(result.error || "Workspace archive was blocked");
+      if (!result.archivedAt) throw new ArchiveBlockedError(result.warnings ?? [], result.error);
       return result;
     },
     renameWorkspace: (serverId: string, workspaceId: string, title: string | null) =>

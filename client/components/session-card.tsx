@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import type { KanbanHost } from "../../shared/contracts";
 import { agentActivityColor, mergedColor, type ColorScheme } from "../../shared/colors";
@@ -40,6 +40,7 @@ export function SessionCardView(props: SessionCardViewProps) {
   const styles = useMemo(() => createStyles(theme, compact, dense ?? false), [theme, compact, dense]);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const archiveInFlight = useRef(false);
   const [childrenExpanded, setChildrenExpanded] = useState<boolean | null>(null);
   const showChildren = childrenExpanded ?? (!props.hideSubagents && !dense);
   const workerWarning = card.children.some((child) => child.pendingPermissionCount > 0);
@@ -54,7 +55,6 @@ export function SessionCardView(props: SessionCardViewProps) {
     return t(key[activity], { count: group.length }) + (profiles ? " (" + profiles + ")" : "");
   }).filter(Boolean).join(" · ");
   const color = agentActivityColor(card.activity, theme, scheme);
-  const risky = card.activity === "working" || card.activity === "waiting";
   const pullRequest = card.pullRequest;
   const prColor = pullRequest?.state === "merged" ? mergedColor(scheme) : theme.colors.accent;
   const activityLabel = t(ACTIVITY_MESSAGE_KEYS[card.activity]);
@@ -82,11 +82,14 @@ export function SessionCardView(props: SessionCardViewProps) {
         : null;
 
   const archive = () => {
+    if (archiving || archiveInFlight.current) return;
+    archiveInFlight.current = true;
     setArchiving(true);
     void props
       .onArchiveSession(host, card)
       .catch(() => {})
       .finally(() => {
+        archiveInFlight.current = false;
         setArchiving(false);
         setConfirmArchive(false);
       });
@@ -234,6 +237,7 @@ export function SessionCardView(props: SessionCardViewProps) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t("confirmArchiveSession")}
+                disabled={archiving}
                 onPress={(event) => {
                   event.stopPropagation?.();
                   archive();
@@ -266,8 +270,7 @@ export function SessionCardView(props: SessionCardViewProps) {
               accessibilityLabel={t("archiveSessionAccessibility", { title: card.title })}
               onPress={(event) => {
                 event.stopPropagation?.();
-                if (risky) setConfirmArchive(true);
-                else archive();
+                setConfirmArchive(true);
               }}
               style={styles.actionButton}
             >
@@ -332,9 +335,9 @@ function createStyles(theme: PluginTheme, compact: boolean, dense: boolean) {
     workerCapsule: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: compact ? 10 : 4, paddingHorizontal: 5, backgroundColor: theme.colors.surface2, borderRadius: 5 },
     workerText: { flex: 1, color: theme.colors.foregroundMuted, fontSize: 10 },
     children: { gap: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border, paddingTop: 4 },
-    childRow: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 3, paddingHorizontal: 4, borderRadius: 5 },
+    childRow: { minHeight: compact ? 44 : undefined, flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 3, paddingHorizontal: 4, borderRadius: 5 },
     childText: { color: theme.colors.foreground, fontSize: 11 },
     actionsRow: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 2 },
-    actionButton: { width: 26, height: 24, alignItems: "center", justifyContent: "center" },
+    actionButton: { width: compact ? 44 : 26, height: compact ? 44 : 24, alignItems: "center", justifyContent: "center" },
   });
 }

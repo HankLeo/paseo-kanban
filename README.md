@@ -37,7 +37,7 @@ paseo plugin enable paseo-kanban
 - 顶部 **Ask Bar**：收集所有在线 Host 的待批权限和提问，包括被过滤或隐藏的子 Worker。默认展示前 3 条，可展开全部或折叠；普通工具权限可一键允许/拒绝，有明确 action 时传递 action id。自由提问只提供打开会话回复；高危命令高亮并需打开原会话确认，仍可直接拒绝。其他端先处理时显示友好提示并刷新对应 Host。
 - **manage_plan 进度**：直接读取工作区 `metadata["profileDispatch.planSummary"]`，在卡片和工作区头部显示 `Plan 2/4 · 1 blocking`，完成时显示 ✓；脏数据忽略，无自定义跨机 RPC。需要编排插件主动写入该摘要，缺少字段时不显示徽章。
 - host、agent provider（All providers / Claude / Codex …，按快照中真实存在的 provider 生成）与 5 种会话状态的过滤。默认不勾选展示 `idle`（空闲）会话，仍可在顶部状态筛选栏点击「空闲 / Idle」手动勾选查看。另有默认开启的「隐藏子会话 / Hide sub-sessions」开关：开启后默认收起父卡片的子会话列表，并隐藏独立成卡的子会话；父卡片的 Worker 拓扑胶囊始终保留，点击可展开。
-- 会话快捷操作：打开、归档（进行中/等待确认的会先确认）、标记/取消未读。未读标记通过目标 Agent 的原生 `metadata["paseoKanban.unreadAt"]` 写入/清除，跨客户端共享，打开会话时自动清除。该命名空间仍属于插件，Paseo 侧边栏的原生 attention 绿点不受此字段控制。Host 不支持 metadata 时会明确提示写入失败。
+- 会话快捷操作：打开、归档（所有状态均需确认）、标记/取消未读。未读标记通过目标 Agent 的原生 `metadata["paseoKanban.unreadAt"]` 写入/清除，跨客户端共享，打开会话时自动清除。该命名空间仍属于插件，Paseo 侧边栏的原生 attention 绿点不受此字段控制。Host 不支持 metadata 时会明确提示写入失败。
 - workspace 操作：内联改名、归档（列表视图节头有入口）。
 - 主题跟随：全部颜色取自 `theme.colors`，随 Paseo 主题（含自定义主题）实时更新；明暗方案从背景亮度推导。
 - 移动端适配：仅使用 React Native 组件，compact 布局下泳道与甘特自动退化。
